@@ -54,7 +54,7 @@ The language badges at the top use relative links, so they work in any repo.
   | Lilac | `c5b9f0` | Profile, default |
   | Pink | `f4b8d4` | SkinCareApp |
   | Blue | `a8c4f0` | |
-  | Mint | `b8e8d4` | |
+  | Mint | `b8e8d4` | seguimiento-monjuaro |
   | Butter | `f0e4a0` | |
 
 - **Stack badges**: shields.io `for-the-badge`, pastel background, `logoColor=2d1b6e`,
