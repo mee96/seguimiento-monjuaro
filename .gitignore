@@ -21,3 +21,35 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Personal data: this repository is public. Real data never goes in it.
+# The Privacy guard workflow (scripts/privacy-guard.sh) enforces the same rules in CI.
+*.xlsx
+*.xlsm
+*.xls
+*.ods
+*.numbers
+*.csv
+*.tsv
+!**/fixtures/**/*.csv
+*.age
+*.dump
+*.bak
+*.sql.gz
+backups/
+exports/
+# Images only in docs/screenshots/, frontend/src/assets/demo/ and frontend/public/icons/
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.heic
+*.heif
+!docs/screenshots/**
+!frontend/src/assets/demo/**
+!frontend/public/icons/**
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/

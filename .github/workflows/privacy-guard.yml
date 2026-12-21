@@ -1,0 +1,37 @@
+name: Privacy guard
+
+# The repository is public. Runs on every push to any branch and on every pull
+# request, so a personal file or a secret is caught before it reaches develop/main.
+# What it covers and what it does not is documented in the READMEs.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  files:
+    name: No personal data files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the guard rules
+        run: bash scripts/test-privacy-guard.sh
+      - name: Check this commit
+        run: bash scripts/privacy-guard.sh
+
+  secrets:
+    name: No secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scan the whole history, not only the last commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
