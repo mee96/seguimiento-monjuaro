@@ -1,12 +1,6 @@
-<!-- ✏️ TEMPLATE README — see docs/README_GUIDE.md. Same sections and order as README.md. -->
-
-> [!TIP]
-> 📐 **Este repositorio es una plantilla.** Crea un proyecto nuevo con **Use this template → Create a new repository**.
-> Qué incluye y cómo rellenarlo está en [`docs/README_GUIDE.md`](docs/README_GUIDE.md). *Borra esta nota en tu proyecto.*
-
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=c5b9f0&height=180&section=header&text=✦%20Project%20Name%20✦&fontColor=2d1b6e&fontSize=34&desc=frase%20corta%20del%20proyecto&descSize=16&descColor=2d1b6e&descAlignY=65&fontAlignY=42" width="100%" alt="Project Name" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=b8e8d4&height=180&section=header&text=✦%20Seguimiento%20Mounjaro%20✦&fontColor=2d1b6e&fontSize=34&desc=Seguimiento%20privado%20mobile-first%20de%20tratamiento%2C%20bienestar%20y%20recomposici%C3%B3n&descSize=16&descColor=2d1b6e&descAlignY=65&fontAlignY=42" width="100%" alt="Seguimiento Mounjaro" />
 
 <br/>
 
@@ -16,21 +10,17 @@
 
 <br/><br/>
 
-![Python](https://img.shields.io/badge/Python-FastAPI-c5b9f0?style=for-the-badge&logo=python&logoColor=2d1b6e)
-![Angular](https://img.shields.io/badge/Angular-21-a8c4f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![MySQL](https://img.shields.io/badge/MySQL-Aiven-b8e8d4?style=for-the-badge&logo=mysql&logoColor=2d1b6e)
-![Firebase](https://img.shields.io/badge/Firebase-Auth-f0e4a0?style=for-the-badge&logo=firebase&logoColor=2d1b6e)
+![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
+![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
 
 <br/>
 
-[![Demo](https://img.shields.io/badge/🌐_Demo-f4b8d4?style=flat-square&logoColor=2d1b6e)](https://example.onrender.com)
-&nbsp;
-[![API Docs](https://img.shields.io/badge/📖_Docs_API-b8e8d4?style=flat-square&logoColor=2d1b6e)](https://example-api.onrender.com/docs)
-&nbsp;
 [![Issues](https://img.shields.io/badge/🐛_Issues-a8c4f0?style=flat-square&logoColor=2d1b6e)](../../issues)
 &nbsp;
-[![Project board](https://img.shields.io/badge/📋_Tablero-c5b9f0?style=flat-square&logoColor=2d1b6e)](../../projects)
-![Render Free Tier](https://img.shields.io/badge/Render_Free_Tier-Arranque_en_frío_~1_min-f0e4a0?style=flat-square&logo=render&logoColor=2d1b6e)
+[![Project board](https://img.shields.io/badge/📋_Project_board-c5b9f0?style=flat-square&logoColor=2d1b6e)](../../projects)
 
 </div>
 
@@ -40,9 +30,9 @@
 
 ## <img src="https://api.iconify.design/ph/question-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;¿Qué es esto?
 
-**Project Name** es una app full stack que ayuda a *quién* a hacer *qué*.
+**Seguimiento Mounjaro** es una PWA personal y privada para registrar un tratamiento de cinco meses con Mounjaro (tirzepatida) junto con el bienestar diario, las medidas corporales, los pesajes del gimnasio y las fotos de progreso. Es **solo una herramienta de seguimiento**: nunca recomienda dosis, no cambia pautas ni sustituye al médico.
 
-Construida como **monorepo** con frontend en **Angular**, backend en **FastAPI**, base de datos **MySQL** en Aiven y autenticación con **Firebase**.
+Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y Storage privado en Frankfurt), con cada tabla protegida por **Row Level Security** y una política de segundo factor (`aal2`), alojamiento estático en **Cloudflare Pages** y pequeños jobs en **Python** para copias cifradas e importaciones.
 
 <br/>
 
@@ -50,23 +40,19 @@ Construida como **monorepo** con frontend en **Angular**, backend en **FastAPI**
 
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Características principales
 
-* <img src="https://api.iconify.design/ph/sign-in-fill.svg?color=%23FF6FA8&height=18" height="16"> **Funcionalidad uno:** qué puede hacer el usuario con ella.
-* <img src="https://api.iconify.design/ph/lightning-fill.svg?color=%23E0A63B&height=18" height="16"> **Funcionalidad dos:** qué puede hacer el usuario con ella.
-* <img src="https://api.iconify.design/ph/translate-fill.svg?color=%232FB5AE&height=18" height="16"> **Multilingüe:** catalán, castellano e inglés.
+> 🚧 **En desarrollo.** Las funcionalidades de abajo son el plan de `v0.1 · Día 1`; se marcan en las issues a medida que se publican.
+
+* <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Registro de inyecciones:** fecha y hora reales y previstas, dosis, zona y lado, con calendario e historial.
+* <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diario de bienestar:** ocho apartados plegables, días parciales, guardado automático y cola sin conexión.
+* <img src="https://api.iconify.design/ph/ruler-fill.svg?color=%235B9BD5&height=18" height="16"> **Seguimiento corporal:** medidas independientes por zona y lecturas de bioimpedancia del gimnasio mostradas como estimaciones.
+* <img src="https://api.iconify.design/ph/camera-fill.svg?color=%232FB5AE&height=18" height="16"> **Fotos de progreso privadas:** bucket privado, URLs firmadas de corta duración, nunca en caché.
+* <img src="https://api.iconify.design/ph/shield-check-fill.svg?color=%23E0A63B&height=18" height="16"> **Seguridad primero:** dos factores TOTP, RLS + `aal2` en todas las tablas y puerta de seguridad automatizada antes de cualquier dato real.
 
 <br/>
 
 ---
 
 ## <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=24" height="22"> &nbsp;Capturas
-
-<!-- ✏️ Save images in docs/screenshots/ and uncomment. A GIF of the main flow works best.
-<div align="center">
-  <img src="docs/screenshots/home.png" width="45%" alt="Home" />
-  &nbsp;
-  <img src="docs/screenshots/detail.png" width="45%" alt="Detail" />
-</div>
--->
 
 *Próximamente.*
 
@@ -78,11 +64,12 @@ Construida como **monorepo** con frontend en **Angular**, backend en **FastAPI**
 
 | Capa | Tecnología |
 | :--- | :--- |
-| <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals |
-| <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23B372CF&height=18" height="16"> **Backend** | FastAPI · Python · SQLAlchemy |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de datos** | MySQL · Aiven Cloud |
-| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Firebase Authentication |
-| <img src="https://api.iconify.design/ph/rocket-launch-fill.svg?color=%23E0A63B&height=18" height="16"> **Deploy** | Render (frontend + backend) |
+| <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de datos** | Supabase Postgres (Frankfurt) · RLS · políticas restrictivas `aal2` |
+| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + contraseña · TOTP (dos factores) |
+| <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Almacenamiento** | Supabase Storage · bucket privado · URLs firmadas |
+| <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (copias cifradas, importaciones) |
+| <img src="https://api.iconify.design/ph/rocket-launch-fill.svg?color=%23FF6FA8&height=18" height="16"> **Deploy** | Cloudflare Pages |
 
 <br/>
 
@@ -90,33 +77,14 @@ Construida como **monorepo** con frontend en **Angular**, backend en **FastAPI**
 
 ## <img src="https://api.iconify.design/ph/folder-fill.svg?color=%232FB5AE&height=24" height="22"> &nbsp;Estructura del proyecto
 
-<pre><code>project-name/
-├── 🐍 backend/
-│   └── app/
-│       ├── main.py
-│       ├── models/
-│       ├── schemas/
-│       ├── routers/
-│       ├── services/
-│       └── core/
-│
-└── 🅰️ frontend/
-    └── src/app/
-        ├── features/
-        ├── core/
-        └── shared/</code></pre>
-
-<br/>
-
----
-
-## <img src="https://api.iconify.design/ph/code-bold.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Endpoints principales
-
-### <img src="https://api.iconify.design/ph/package-fill.svg?color=%23E0A63B&height=20" height="18"> Items
-<pre><code>GET    /items/        → Listar items
-POST   /items/        → Crear un item
-PATCH  /items/{id}    → Actualizar un item
-DELETE /items/{id}    → Eliminar un item</code></pre>
+<pre><code>seguimiento-monjuaro/
+├── 🅰️ frontend/          Angular PWA
+│   └── src/app/
+│       ├── features/
+│       ├── core/
+│       └── shared/
+├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
+└── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
 <br/>
 
@@ -124,24 +92,31 @@ DELETE /items/{id}    → Eliminar un item</code></pre>
 
 ## <img src="https://api.iconify.design/ph/play-fill.svg?color=%23B372CF&height=24" height="22"> &nbsp;Cómo ejecutar en local
 
-### Backend
-
-```bash
-cd backend
-pip install -r requirements.txt
-cp .env.example .env    # Rellena las credenciales
-uvicorn app.main:app --reload
-```
-
 ### Frontend
 
 ```bash
 cd frontend
+cp .env.example .env    # Rellena los valores
 npm install
 ng serve
 ```
 
 > Abre `http://localhost:4200` ✨
+
+### Supabase
+
+```bash
+supabase start          # Docker
+supabase db reset       # migrations + seed.sql
+```
+
+### Jobs
+
+```bash
+cd jobs
+pip install -r requirements.txt
+cp .env.example .env    # Rellena los valores
+```
 
 <br/>
 
@@ -149,14 +124,17 @@ ng serve
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables de entorno
 
-Crea un archivo `.env` en `backend/` (ver `backend/.env.example`):
+Copia cada `.env.example` a `.env` y rellénalo. Aquí solo van los nombres, nunca los valores.
 
 ```env
-DB_HOST=...
-DB_PORT=...
-DB_NAME=...
-DB_USER=...
-DB_PASSWORD=...
+# frontend/.env
+NG_APP_SUPABASE_URL=...
+NG_APP_SUPABASE_ANON_KEY=...
+
+# jobs/.env
+SUPABASE_URL=...
+SUPABASE_SERVICE_ROLE_KEY=...
+BACKUP_AGE_RECIPIENT=...
 ```
 
 <br/>
@@ -168,7 +146,8 @@ DB_PASSWORD=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (producción) · `develop` (integración) · ramas `feature/*`, `fix/*`, `chore/*` que entran mediante pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planificación:** issues con labels y milestones, seguidas en el [tablero del proyecto](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** GitHub Actions compila el frontend y comprueba el backend en cada pull request.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** GitHub Actions compila el frontend y comprueba los jobs de Python en cada pull request.
+* <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Repositorio público, datos privados:** aquí solo hay código y datos de prueba ficticios. Secret scanning y push protection activados.
 
 <br/>
 
@@ -176,7 +155,8 @@ DB_PASSWORD=...
 
 <div align="center">
 
-*Lo construí porque…* 🌸
+<!-- ✏️ One personal line: why you built it. -->
+*Built because …* 🌸
 
 <br/><br/>
 
@@ -191,6 +171,6 @@ Desarrollado por **Carme Medina Canalda**<br/>
 
 <br/>
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=c5b9f0&height=110&section=footer" width="100%" alt="footer" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=b8e8d4&height=110&section=footer" width="100%" alt="footer" />
 
 </div>
