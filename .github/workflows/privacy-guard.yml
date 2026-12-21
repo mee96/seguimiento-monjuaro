@@ -1,33 +1,37 @@
 name: Privacy guard
 
-# The repository is public. This job fails if a file that usually holds
-# personal data, or a Supabase service key, reaches a branch or pull request.
+# The repository is public. Runs on every push to any branch and on every pull
+# request, so a personal file or a secret is caught before it reaches develop/main.
+# What it covers and what it does not is documented in the READMEs.
 
 on:
   push:
-    branches: [main, develop]
+    branches: ["**"]
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
-  guard:
-    name: No personal data or secrets
+  files:
+    name: No personal data files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Forbidden file types
-        run: |
-          bad=$(git ls-files | grep -Ei '\.(xlsx|xls|ods|age|dump|heic)$|\.sql\.gz$|(^|/)(backups|exports)/' || true)
-          csv=$(git ls-files '*.csv' | grep -v '/fixtures/' || true)
-          img=$(git ls-files | grep -Ei '\.(jpe?g|png|webp)$' | grep -Ev '^(docs/|frontend/src/assets/|frontend/public/)' || true)
-          all=$(printf '%s\n%s\n%s\n' "$bad" "$csv" "$img" | sed '/^$/d')
-          if [ -n "$all" ]; then echo "::error::Files that may contain personal data:"; echo "$all"; exit 1; fi
-          echo "No forbidden files."
-      - name: Supabase service key or real .env
-        run: |
-          if git ls-files | grep -E '(^|/)\.env$'; then echo "::error::A real .env file is committed"; exit 1; fi
-          # A service_role JWT carries "role":"service_role" in its payload (base64: InJvbGUiOiJzZXJ2aWNlX3JvbGUi)
-          if git grep -nI -e 'InJvbGUiOiJzZXJ2aWNlX3JvbGUi' -e 'sb_secret_' -- . ':!.github/workflows/privacy-guard.yml'; then
-            echo "::error::Possible Supabase service key committed"; exit 1
-          fi
-          echo "No service keys found."
+      - name: Test the guard rules
+        run: bash scripts/test-privacy-guard.sh
+      - name: Check this commit
+        run: bash scripts/privacy-guard.sh
+
+  secrets:
+    name: No secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scan the whole history, not only the last commit
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml

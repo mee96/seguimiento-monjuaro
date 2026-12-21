@@ -1,0 +1,46 @@
+# Secret scanning for the Privacy guard workflow.
+# Gitleaks' default rules (hundreds of known key formats) plus Supabase-specific ones.
+# This is a best-effort net on top of GitHub secret scanning + push protection,
+# not a guarantee: a secret that matches no pattern can still slip through.
+title = "seguimiento-monjuaro"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-service-role-jwt"
+description = "Supabase service_role JWT (bypasses Row Level Security)"
+# The JWT payload contains "role":"service_role". In base64 that text has three possible
+# encodings depending on its byte offset, so the rule matches any of them.
+regex = '''eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*(?:InJvbGUiOiJzZXJ2aWNlX3Jvb|Jyb2xlIjoic2VydmljZV9yb2x|icm9sZSI6InNlcnZpY2Vfcm9s)[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+'''
+keywords = ["InJvbGUiOiJzZXJ2aWNlX3Jvb", "Jyb2xlIjoic2VydmljZV9yb2x", "icm9sZSI6InNlcnZpY2Vfcm9s"]
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret API key (sb_secret_...)"
+regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]
+
+[[rules]]
+id = "supabase-access-token"
+description = "Supabase personal access token (sbp_...)"
+regex = '''sbp_[a-f0-9]{40}'''
+keywords = ["sbp_"]
+
+[[rules]]
+id = "postgres-url-with-password"
+description = "Postgres connection string with an inline password"
+regex = '''postgres(?:ql)?://[^:\s/]+:[^@\s]{6,}@[^\s'"]+'''
+keywords = ["postgres://", "postgresql://"]
+
+[[rules]]
+id = "service-role-env-assignment"
+description = "A value assigned to SUPABASE_SERVICE_ROLE_KEY"
+regex = '''SUPABASE_SERVICE_ROLE_KEY\s*[=:]\s*['"]?[A-Za-z0-9_.-]{20,}'''
+keywords = ["SUPABASE_SERVICE_ROLE_KEY"]
+
+[[rules]]
+id = "age-secret-key"
+description = "age private key used for backups"
+regex = '''AGE-SECRET-KEY-1[0-9A-Z]{58}'''
+keywords = ["AGE-SECRET-KEY-1"]
