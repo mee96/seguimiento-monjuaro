@@ -44,11 +44,11 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 | :--- | :--- |
 | Estructura del repositorio, labels, milestones | ✅ Hecho |
 | CI | ⚠️ Solo estructural: los pasos de compilación y pruebas se omiten hasta que existan `frontend/package.json` y `jobs/requirements.txt` |
-| Privacy guard (archivos + secretos) | 🔍 En revisión ([#14](../../pull/14)) |
+| Privacy guard (archivos + secretos) | ✅ Hecho |
 | Base de datos, RLS y políticas `aal2` | 📋 Planificado ([#3](../../issues/3)) |
 | Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
 | Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
-| Funcionalidades (inyecciones, diario, cuerpo, fotos) | 📋 Planificado ([#7](../../issues/7)–[#10](../../issues/10)) |
+| Funcionalidades del MVP: peso, medidas, fotos, inyecciones, panel y calendario, diario de bienestar | 📋 Planificado ([alcance](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 

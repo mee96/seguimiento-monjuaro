@@ -44,11 +44,11 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
 | CI | ⚠️ Només estructural: els passos de compilació i proves s'ometen fins que existeixin `frontend/package.json` i `jobs/requirements.txt` |
-| Privacy guard (fitxers + secrets) | 🔍 En revisió ([#14](../../pull/14)) |
+| Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | 📋 Planificat ([#3](../../issues/3)) |
 | Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
 | Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
-| Funcionalitats (injeccions, diari, cos, fotos) | 📋 Planificat ([#7](../../issues/7)–[#10](../../issues/10)) |
+| Funcionalitats del MVP: pes, mesures, fotos, injeccions, tauler i calendari, diari de benestar | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 

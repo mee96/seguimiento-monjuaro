@@ -44,11 +44,11 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
 | CI | ⚠️ Structural only: build and test steps skip until `frontend/package.json` and `jobs/requirements.txt` exist |
-| Privacy guard (files + secrets) | 🔍 In review ([#14](../../pull/14)) |
+| Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | 📋 Planned ([#3](../../issues/3)) |
 | Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
 | Security gate | 📋 Planned ([#5](../../issues/5)) |
-| App features (injections, diary, body, photos) | 📋 Planned ([#7](../../issues/7)–[#10](../../issues/10)) |
+| MVP features: weight, measurements, photos, injections, dashboard and calendar, wellbeing diary | 📋 Planned ([scope](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 

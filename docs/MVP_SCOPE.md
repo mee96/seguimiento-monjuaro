@@ -1,0 +1,49 @@
+# MVP scope (target: 1 January 2027)
+
+The MVP is a functional, stable and secure first version. Nothing here may be cut to meet the date: if the date is at risk, the risk and the alternatives are written down and decided by the owner.
+
+Real personal data is entered only after the security gate ([#5](../../../issues/5)) passes.
+
+## In scope, by priority
+
+| # | Feature | Issue |
+| :-- | :--- | :--- |
+| 1 | Weight with history and charts | [#9](../../../issues/9) |
+| 2 | Body measurements with history, one zone per record | [#9](../../../issues/9) |
+| 3 | Private progress photos by date and type (private bucket, short-lived signed URLs, never public) | [#10](../../../issues/10) |
+| 4 | Injection log: date, time, mg, site, side and notes | [#7](../../../issues/7) |
+| 5 | Dashboard and calendar | [#18](../../../issues/18) |
+| 6 | Daily wellbeing diary (first version, see below) | [#8](../../../issues/8) |
+
+Foundations that every item depends on: schema with RLS and `aal2` ([#3](../../../issues/3)), sign-in with two TOTP factors ([#4](../../../issues/4)), security gate ([#5](../../../issues/5)) and the PWA scaffold ([#6](../../../issues/6)).
+
+### Wellbeing diary, first version
+
+- Daily entry, one per date; only the date is required
+- Symptoms with intensity
+- Overall state of the day
+- Free notes
+- "Everything normal" option per section
+- History by date and editing of previous entries
+- Collapsible sections for quick daily use
+
+Entries are personal observations, not diagnoses: the app never attributes a symptom to the treatment.
+
+## Record states
+
+Every record shows one of three states: **not recorded**, **recorded** or **pending** (started but incomplete). "As usual" or "everything normal" is its own state and never becomes a score.
+
+## Out of scope for the MVP
+
+Later phases, only with the owner's approval:
+
+- Nutrition, supplements and training (also inside the diary)
+- Hevy import
+- Apple Health / Apple Watch import
+- Advanced reports and exports
+
+## Rules that apply to every feature
+
+- The app records what the doctor prescribed and what was actually administered. It never recommends doses or changes the schedule.
+- No real personal data in tests, fixtures, logs or screenshots.
+- Before any pull request: tests, build and lint pass, and RLS is verified.
