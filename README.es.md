@@ -38,9 +38,25 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 
 ---
 
+## <img src="https://api.iconify.design/ph/traffic-signal-fill.svg?color=%23E0A63B&height=24" height="22"> &nbsp;Estado
+
+| Área | Estado |
+| :--- | :--- |
+| Estructura del repositorio, labels, milestones | ✅ Hecho |
+| CI | ⚠️ Solo estructural: los pasos de compilación y pruebas se omiten hasta que existan `frontend/package.json` y `jobs/requirements.txt` |
+| Privacy guard (archivos + secretos) | 🔍 En revisión ([#14](../../pull/14)) |
+| Base de datos, RLS y políticas `aal2` | 📋 Planificado ([#3](../../issues/3)) |
+| Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
+| Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
+| Funcionalidades (inyecciones, diario, cuerpo, fotos) | 📋 Planificado ([#7](../../issues/7)–[#10](../../issues/10)) |
+
+<br/>
+
+---
+
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Características principales
 
-> 🚧 **En desarrollo.** Las funcionalidades de abajo son el plan de `v0.1 · Día 1`; se marcan en las issues a medida que se publican.
+> 🚧 **En desarrollo.** Nada de lo siguiente está implementado todavía: es el plan de `v0.1 · Día 1`. Ver *Estado* arriba.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Registro de inyecciones:** fecha y hora reales y previstas, dosis, zona y lado, con calendario e historial.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diario de bienestar:** ocho apartados plegables, días parciales, guardado automático y cola sin conexión.
@@ -98,7 +114,7 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 cd frontend
 cp .env.example .env    # Rellena los valores
 npm install
-ng serve
+npm start           # ejecuta set-env.mjs y luego ng serve
 ```
 
 > Abre `http://localhost:4200` ✨
@@ -124,12 +140,12 @@ cp .env.example .env    # Rellena los valores
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables de entorno
 
-Copia cada `.env.example` a `.env` y rellénalo. Aquí solo van los nombres, nunca los valores.
+Angular CLI no lee archivos `.env`. Un pequeño script (`frontend/scripts/set-env.mjs`, issue #6) convierte estas variables en un archivo de entorno generado e ignorado por git antes de cada arranque y compilación; ver `frontend/README.md`. Aquí solo van los nombres, nunca los valores.
 
 ```env
 # frontend/.env
-NG_APP_SUPABASE_URL=...
-NG_APP_SUPABASE_ANON_KEY=...
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
 
 # jobs/.env
 SUPABASE_URL=...
@@ -146,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (producción) · `develop` (integración) · ramas `feature/*`, `fix/*`, `chore/*` que entran mediante pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planificación:** issues con labels y milestones, seguidas en el [tablero del proyecto](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** GitHub Actions compila el frontend y comprueba los jobs de Python en cada pull request.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (de momento estructural):** GitHub Actions compila el frontend y comprueba los jobs de Python en cada pull request. Mientras no existan `frontend/package.json` y `jobs/requirements.txt` esos pasos se omiten, así que un check en verde solo indica que la estructura es válida, no que la app se haya compilado ni probado.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Repositorio público, datos privados:** aquí solo hay código y datos de prueba ficticios. Secret scanning y push protection activados.
 
 <br/>

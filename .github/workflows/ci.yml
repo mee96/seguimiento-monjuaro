@@ -2,6 +2,8 @@ name: CI
 
 # Builds the frontend and checks the Python jobs on every push and pull request
 # to main/develop. Each job skips its steps if its folder is not set up yet.
+# While that happens the CI is STRUCTURAL ONLY: each skip leaves a notice and a
+# line in the run summary, so a green run is never read as a functional validation.
 
 on:
   push:
@@ -22,7 +24,7 @@ jobs:
         id: check
         working-directory: .
         run: |
-          if [ -f frontend/package.json ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "No frontend/package.json yet, skipping"; fi
+          if [ -f frontend/package.json ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "::notice title=Frontend not validated::No frontend/package.json yet. Build, lint and tests were SKIPPED: a green check only means the structure is valid."; echo "⚠️ Frontend: structural check only, build and tests skipped (no frontend/package.json yet)." >> "$GITHUB_STEP_SUMMARY"; fi
       - if: steps.check.outputs.exists == 'true'
         uses: actions/setup-node@v4
         with:
@@ -50,7 +52,7 @@ jobs:
         id: check
         working-directory: .
         run: |
-          if [ -f jobs/requirements.txt ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "No jobs/requirements.txt yet, skipping"; fi
+          if [ -f jobs/requirements.txt ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; echo "::notice title=Jobs not validated::No jobs/requirements.txt yet. Install, compile and tests were SKIPPED: a green check only means the structure is valid."; echo "⚠️ Jobs: structural check only, install and tests skipped (no jobs/requirements.txt yet)." >> "$GITHUB_STEP_SUMMARY"; fi
       - if: steps.check.outputs.exists == 'true'
         uses: actions/setup-python@v5
         with:

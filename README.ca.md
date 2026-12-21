@@ -38,9 +38,25 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 
 ---
 
+## <img src="https://api.iconify.design/ph/traffic-signal-fill.svg?color=%23E0A63B&height=24" height="22"> &nbsp;Estat
+
+| Àrea | Estat |
+| :--- | :--- |
+| Estructura del repositori, labels, milestones | ✅ Fet |
+| CI | ⚠️ Només estructural: els passos de compilació i proves s'ometen fins que existeixin `frontend/package.json` i `jobs/requirements.txt` |
+| Privacy guard (fitxers + secrets) | 🔍 En revisió ([#14](../../pull/14)) |
+| Base de dades, RLS i polítiques `aal2` | 📋 Planificat ([#3](../../issues/3)) |
+| Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
+| Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
+| Funcionalitats (injeccions, diari, cos, fotos) | 📋 Planificat ([#7](../../issues/7)–[#10](../../issues/10)) |
+
+<br/>
+
+---
+
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Característiques principals
 
-> 🚧 **En desenvolupament.** Les funcionalitats de sota són el pla de `v0.1 · Dia 1`; es marquen a les issues a mesura que es publiquen.
+> 🚧 **En desenvolupament.** Res del que segueix està implementat encara: és el pla de `v0.1 · Dia 1`. Vegeu *Estat* a dalt.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Registre d'injeccions:** data i hora reals i previstes, dosi, zona i costat, amb calendari i historial.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diari de benestar:** vuit apartats plegables, dies parcials, desament automàtic i cua sense connexió.
@@ -98,7 +114,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 cd frontend
 cp .env.example .env    # Omple els valors
 npm install
-ng serve
+npm start           # executa set-env.mjs i després ng serve
 ```
 
 > Obre `http://localhost:4200` ✨
@@ -124,12 +140,12 @@ cp .env.example .env    # Omple els valors
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables d'entorn
 
-Copia cada `.env.example` a `.env` i omple-ho. Aquí només hi van els noms, mai els valors.
+Angular CLI no llegeix fitxers `.env`. Un petit script (`frontend/scripts/set-env.mjs`, issue #6) converteix aquestes variables en un fitxer d'entorn generat i ignorat per git abans de cada arrencada i compilació; vegeu `frontend/README.md`. Aquí només hi van els noms, mai els valors.
 
 ```env
 # frontend/.env
-NG_APP_SUPABASE_URL=...
-NG_APP_SUPABASE_ANON_KEY=...
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
 
 # jobs/.env
 SUPABASE_URL=...
@@ -146,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (producció) · `develop` (integració) · branques `feature/*`, `fix/*`, `chore/*` que entren mitjançant pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planificació:** issues amb labels i milestones, seguides al [tauler del projecte](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** GitHub Actions compila el frontend i comprova els jobs de Python a cada pull request.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (de moment estructural):** GitHub Actions compila el frontend i comprova els jobs de Python a cada pull request. Mentre no existeixin `frontend/package.json` i `jobs/requirements.txt` aquests passos s'ometen, així que un check en verd només indica que l'estructura és vàlida, no que l'app s'hagi compilat ni provat.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Repositori públic, dades privades:** aquí només hi ha codi i dades de prova fictícies. Secret scanning i push protection activats.
 
 <br/>

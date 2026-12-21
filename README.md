@@ -38,9 +38,25 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 
 ---
 
+## <img src="https://api.iconify.design/ph/traffic-signal-fill.svg?color=%23E0A63B&height=24" height="22"> &nbsp;Status
+
+| Area | State |
+| :--- | :--- |
+| Repository structure, labels, milestones | ✅ Done |
+| CI | ⚠️ Structural only: build and test steps skip until `frontend/package.json` and `jobs/requirements.txt` exist |
+| Privacy guard (files + secrets) | 🔍 In review ([#14](../../pull/14)) |
+| Database, RLS and `aal2` policies | 📋 Planned ([#3](../../issues/3)) |
+| Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
+| Security gate | 📋 Planned ([#5](../../issues/5)) |
+| App features (injections, diary, body, photos) | 📋 Planned ([#7](../../issues/7)–[#10](../../issues/10)) |
+
+<br/>
+
+---
+
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Key Features
 
-> 🚧 **In development.** The features below are the plan for `v0.1 · Day 1`; they are ticked off in the issues as they ship.
+> 🚧 **In development.** Nothing below is implemented yet: it is the plan for `v0.1 · Day 1`. See *Status* above.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Injection log:** real and planned date and time, dose, site and side, with calendar and history.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Daily wellbeing diary:** eight collapsible sections, partial days, autosave and offline queue.
@@ -98,7 +114,7 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 cd frontend
 cp .env.example .env    # Fill in the values
 npm install
-ng serve
+npm start           # runs set-env.mjs, then ng serve
 ```
 
 > Open `http://localhost:4200` ✨
@@ -124,12 +140,12 @@ cp .env.example .env    # Fill in the values
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Environment Variables
 
-Copy each `.env.example` to `.env` and fill it in. Names only here, never values.
+Angular CLI does not read `.env` files. A small script (`frontend/scripts/set-env.mjs`, issue #6) turns these variables into a generated, git-ignored environment file before each start and build; see `frontend/README.md`. Names only here, never values.
 
 ```env
 # frontend/.env
-NG_APP_SUPABASE_URL=...
-NG_APP_SUPABASE_ANON_KEY=...
+SUPABASE_URL=...
+SUPABASE_ANON_KEY=...
 
 # jobs/.env
 SUPABASE_URL=...
@@ -146,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (production) · `develop` (integration) · `feature/*`, `fix/*`, `chore/*` branches merged through pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planning:** issues with labels and milestones, tracked on the [project board](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** GitHub Actions builds the frontend and checks the Python jobs on every pull request.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (structural for now):** GitHub Actions builds the frontend and checks the Python jobs on every pull request. Until `frontend/package.json` and `jobs/requirements.txt` exist those steps are skipped, so a green check only means the structure is valid, not that the app was built or tested.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Public repo, private data:** only code and fictitious seed data live here. Secret scanning and push protection are on.
 
 <br/>
