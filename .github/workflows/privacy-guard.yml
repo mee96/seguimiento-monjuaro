@@ -1,0 +1,33 @@
+name: Privacy guard
+
+# The repository is public. This job fails if a file that usually holds
+# personal data, or a Supabase service key, reaches a branch or pull request.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  guard:
+    name: No personal data or secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Forbidden file types
+        run: |
+          bad=$(git ls-files | grep -Ei '\.(xlsx|xls|ods|age|dump|heic)$|\.sql\.gz$|(^|/)(backups|exports)/' || true)
+          csv=$(git ls-files '*.csv' | grep -v '/fixtures/' || true)
+          img=$(git ls-files | grep -Ei '\.(jpe?g|png|webp)$' | grep -Ev '^(docs/|frontend/src/assets/|frontend/public/)' || true)
+          all=$(printf '%s\n%s\n%s\n' "$bad" "$csv" "$img" | sed '/^$/d')
+          if [ -n "$all" ]; then echo "::error::Files that may contain personal data:"; echo "$all"; exit 1; fi
+          echo "No forbidden files."
+      - name: Supabase service key or real .env
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then echo "::error::A real .env file is committed"; exit 1; fi
+          # A service_role JWT carries "role":"service_role" in its payload (base64: InJvbGUiOiJzZXJ2aWNlX3JvbGUi)
+          if git grep -nI -e 'InJvbGUiOiJzZXJ2aWNlX3JvbGUi' -e 'sb_secret_' -- . ':!.github/workflows/privacy-guard.yml'; then
+            echo "::error::Possible Supabase service key committed"; exit 1
+          fi
+          echo "No service keys found."

@@ -21,3 +21,28 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Personal data: this repository is public. Real data never goes in it.
+*.xlsx
+*.xls
+*.ods
+*.csv
+!**/fixtures/**/*.csv
+*.age
+*.dump
+*.sql.gz
+backups/
+exports/
+# Photos outside docs/ (screenshots live in docs/screenshots/)
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+!docs/**
+!frontend/src/assets/**
+!frontend/public/**
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
