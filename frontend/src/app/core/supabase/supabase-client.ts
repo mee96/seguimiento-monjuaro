@@ -1,11 +1,19 @@
 import { InjectionToken } from '@angular/core';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { SESSION_STORAGE_KEY, SupabaseConfig } from './supabase-config';
 import { SessionStore } from './session-storage';
 
-export const SUPABASE_CLIENT = new InjectionToken<SupabaseClient>('SUPABASE_CLIENT');
+/**
+ * The Supabase client, loaded on first use. The library is a separate chunk, so the first
+ * screen does not wait for it and the initial bundle stays under its budget.
+ */
+export const SUPABASE_CLIENT = new InjectionToken<Promise<SupabaseClient>>('SUPABASE_CLIENT');
 
-export function createSupabaseClient(config: SupabaseConfig, store: SessionStore): SupabaseClient {
+export async function createSupabaseClient(
+  config: SupabaseConfig,
+  store: SessionStore,
+): Promise<SupabaseClient> {
+  const { createClient } = await import('@supabase/supabase-js');
   return createClient(config.url, config.anonKey, {
     auth: {
       storage: store,

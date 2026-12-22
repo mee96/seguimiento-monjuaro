@@ -1,5 +1,35 @@
-import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
-import { AuthFailure, toAuthFailure } from './auth-failure';
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthWeakPasswordError,
+  isAuthError,
+  isAuthRetryableFetchError,
+} from '@supabase/supabase-js';
+import { AuthFailure, isAuthErrorLike, isRetryableAuthError, toAuthFailure } from './auth-failure';
+
+describe('structural checks of Supabase errors', () => {
+  // They replace the library's own checks so that it can load lazily; they must agree with them.
+  const samples: unknown[] = [
+    new AuthApiError('server text', 400, 'invalid_credentials'),
+    new AuthRetryableFetchError('fetch failed', 0),
+    new AuthRetryableFetchError('gateway', 503),
+    new AuthSessionMissingError(),
+    new AuthWeakPasswordError('weak', 422, ['length']),
+    new Error('anything'),
+    new TypeError('Failed to fetch'),
+    { name: 'AuthRetryableFetchError' },
+    null,
+    'text',
+  ];
+
+  it('agree with isAuthError and isAuthRetryableFetchError of the pinned library', () => {
+    for (const sample of samples) {
+      expect(isAuthErrorLike(sample)).toBe(isAuthError(sample));
+      expect(isRetryableAuthError(sample)).toBe(isAuthRetryableFetchError(sample));
+    }
+  });
+});
 
 describe('toAuthFailure', () => {
   it('maps server errors to a kind with a fixed message', () => {
