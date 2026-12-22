@@ -41,31 +41,35 @@ create temp table ops (name text primary key, id uuid);
 grant select on pg_temp.ops to authenticated;
 reset role;
 insert into pg_temp.ops values ('phone', gen_random_uuid()), ('laptop', gen_random_uuid());
+-- v0 is the day's version both devices read. Inserting its sections and symptoms already
+-- bumped it (audit A-01), so it is read, not assumed.
+create temp table v0 as select version as v from public.diary_day where id = '90000000-0000-4000-8000-0000000000a1';
+grant select on pg_temp.v0 to authenticated;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 1,
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0),
             (select id from pg_temp.ops where name = 'phone'), '{"mood": 5}') ->> 'status',
-  'saved', 'phone: saved with base version 1');
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 1,
+  'saved', 'phone: saved with the version it read');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0),
             (select id from pg_temp.ops where name = 'laptop'), '{"mood": 1}') -> 'row' ->> 'mood',
-  '5', 'laptop with base version 1: the conflict returns the server row (mood 5)');
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 1,
+  '5', 'laptop with the same old version: the conflict returns the server row (mood 5)');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0),
             gen_random_uuid(), '{"mood": 1}') ->> 'status',
-  'conflict', 'laptop with base version 1: status is conflict');
+  'conflict', 'laptop with the same old version: status is conflict');
 select is((select mood::int from public.diary_day), 5, 'the conflicting change did not overwrite the value');
 select is((select old_row ->> 'mood' from public.change_log_view where table_name = 'diary_day'), '3',
   'the replaced version is kept in history');
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 2,
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0) + 1,
             gen_random_uuid(), '{"mood": 1}') ->> 'status',
   'saved', '"keep mine": re-sent with the new base version, it is saved');
 
 -- Retry after a lost response: the same operation is applied once.
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 3,
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0) + 2,
             '00000000-0000-4000-8000-00000000c0de', '{"energy": 4}') ->> 'status', 'saved', 'first send: saved');
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 3,
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0) + 2,
             '00000000-0000-4000-8000-00000000c0de', '{"energy": 4}') ->> 'status', 'applied',
   'the same send again (lost response): applied, not a conflict');
-select is((select version from public.diary_day), 4, 'the retry did not bump the version again');
+select is((select version from public.diary_day), (select v from v0) + 3, 'the retry did not bump the version again');
 select is((select count(*)::int from public.change_log_view where table_name = 'diary_day'), 3,
   'the retry did not add a history entry');
 
@@ -77,29 +81,31 @@ select is((select count(*)::int from public.diary_symptom where id = '92000000-0
 select is(public.delete_row('diary_symptom', '92000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid()) ->> 'status',
   'deleted', 'a delete with the current version deletes');
 select is(public.delete_row('diary_symptom', '92000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid()) ->> 'status',
-  'gone', 'retrying the delete reports the row as gone');
+  'gone', 'another device deleting the same row afterwards gets gone');
 select throws_ok(
   $$ select public.delete_row('profile', '00000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid()) $$,
   '42501', null, 'tables that are archived, not deleted, cannot be deleted through delete_row either');
 
--- Other sessions -----------------------------------------------------------------
+-- Other sessions, each with the correct current version, so only authorisation stops them.
 reset role;
+create temp table cur as select version from public.diary_day where id = '90000000-0000-4000-8000-0000000000a1';
+grant select on pg_temp.cur to authenticated, anon;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
 set local role authenticated;
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 5, gen_random_uuid(), '{"mood": 2}') ->> 'status',
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') ->> 'status',
   'not_found', 'B cannot change A''s row through save_change');
-select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1', 5, gen_random_uuid()) ->> 'status',
+select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid()) ->> 'status',
   'gone', 'B cannot delete A''s row through delete_row');
 reset role;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2', 31 * 86400);
 set local role authenticated;
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 5, gen_random_uuid(), '{"mood": 2}') ->> 'status',
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') ->> 'status',
   'not_found', 'A with a 31-day-old TOTP cannot write through save_change (P2)');
 reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;
 select throws_ok(
-  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 5, gen_random_uuid(), '{"mood": 2}') $$,
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') $$,
   '42501', null, 'anon cannot execute save_change');
 reset role;
 select is((select mood::int from public.diary_day), 1, 'A''s row is unchanged by B, the old TOTP and anon');

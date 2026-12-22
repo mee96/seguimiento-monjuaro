@@ -174,6 +174,52 @@ test('P8 over HTTP: the owner saves with the base version, a stale version is a 
   assert.ok([401, 403].includes(direct.status), `owner direct PATCH: expected 401/403, got ${direct.status}`);
 });
 
+test('P8 over HTTP: two devices at the same time, only one wins and nothing is overwritten (audit M-03)', async () => {
+  const day = randomUUID();
+  assert.equal((await insertDay(a.aal2, day, '2026-11-12')).status, 201);
+  const send = (mood) => call('/rest/v1/rpc/save_change', {
+    method: 'POST', token: a.aal2,
+    body: { table_name: 'diary_day', id: day, base_version: 1, op_id: randomUUID(), changes: { mood } },
+  });
+  const results = await Promise.all([send(1), send(5), send(2), send(4)]);
+  const statuses = results.map((r) => r.json.status).sort();
+  assert.deepEqual(statuses, ['conflict', 'conflict', 'conflict', 'saved'], JSON.stringify(results.map((r) => r.json)));
+  const winner = results.find((r) => r.json.status === 'saved');
+  const row = await call(`/rest/v1/diary_day?select=mood,version&id=eq.${day}`, { token: a.aal2 });
+  assert.deepEqual(row.json, [{ mood: winner.json.row.mood, version: 2 }]);
+});
+
+test('P8 over HTTP: the same operation sent twice at the same time is applied once', async () => {
+  const day = randomUUID();
+  assert.equal((await insertDay(a.aal2, day, '2026-11-13')).status, 201);
+  const op = randomUUID();
+  const send = () => call('/rest/v1/rpc/save_change', {
+    method: 'POST', token: a.aal2,
+    body: { table_name: 'diary_day', id: day, base_version: 1, op_id: op, changes: { mood: 5 } },
+  });
+  const results = await Promise.all([send(), send(), send()]);
+  const statuses = results.map((r) => r.json?.status ?? r.status).sort();
+  assert.deepEqual(statuses, ['applied', 'applied', 'saved'], JSON.stringify(results.map((r) => r.json)));
+  const row = await call(`/rest/v1/diary_day?select=version&id=eq.${day}`, { token: a.aal2 });
+  assert.deepEqual(row.json, [{ version: 2 }]);
+});
+
+test('P8 over HTTP: delete_row with a stale version, the right one, a retry and another user', async () => {
+  const day = randomUUID();
+  assert.equal((await insertDay(a.aal2, day, '2026-11-14')).status, 201);
+  const del = (token, base, op = randomUUID()) => call('/rest/v1/rpc/delete_row', {
+    method: 'POST', token, body: { table_name: 'diary_day', id: day, base_version: base, op_id: op },
+  });
+  assert.equal((await del(b.aal2, 1)).json.status, 'gone', 'another user cannot delete it, even with the right version');
+  assert.equal((await del(a.aal2, 2)).json.status, 'conflict', 'a stale or wrong version is a conflict');
+  const op = randomUUID();
+  assert.equal((await del(a.aal2, 1, op)).json.status, 'deleted');
+  assert.equal((await del(a.aal2, 1, op)).json.status, 'applied', 'the same delete again is applied, not gone');
+  assert.equal((await del(a.aal2, 1)).json.status, 'gone', 'another device deleting it afterwards gets gone');
+  const again = await insertDay(a.aal2, day, '2026-11-15');
+  assert.equal(again.status, 409, `re-creating a deleted id: expected 409, got ${again.status}`);
+});
+
 test('anonymous requests are denied on data tables and history (check 6)', async () => {
   const tables = [
     'profile', 'programme', 'prescription', 'planned_dose', 'administration', 'device', 'body_reading',

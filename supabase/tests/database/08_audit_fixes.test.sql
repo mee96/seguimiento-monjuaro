@@ -1,0 +1,208 @@
+-- Regressions for the independent audit of PRs 29 and 31 (issue #36). Each block reproduces
+-- a finding that passed with the earlier code (A-01, A-02, M-01, M-03) and must now be
+-- rejected or reported as a conflict. Synthetic data only.
+begin;
+\ir setup.inc
+
+select plan(60);
+
+create function pg_temp.ver(tbl text, row_id uuid)
+returns int
+language plpgsql
+as $$
+declare v int;
+begin
+  execute format('select version from public.%I where id = $1', tbl) into v using row_id;
+  return v;
+end;
+$$;
+grant execute on function pg_temp.ver(text, uuid) to authenticated, anon;
+
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
+select pg_temp.seed_a();
+
+-- A-01: a diary day and its sections and symptoms are one unit ------------------------
+create temp table seen as select pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1') as day_v;
+select is(public.save_change('diary_symptom', '92000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid(), '{"intensity": 2}') ->> 'status',
+  'saved', 'the laptop changes a symptom');
+select ok(pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1') > (select day_v from seen),
+  'changing a symptom bumps the version of its day');
+select is((public.save_change('diary_symptom', '92000000-0000-4000-8000-0000000000a1', 2, gen_random_uuid(), '{"intensity": 3}') -> 'parent' ->> 'version')::int,
+  pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1'),
+  'the result of a symptom change carries the new version of its day');
+select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1', (select day_v from seen), gen_random_uuid()) ->> 'status',
+  'conflict', 'the phone deleting the day with the version it read gets a conflict (audit A-01)');
+select is((select count(*)::int from public.diary_symptom where day_id = '90000000-0000-4000-8000-0000000000a1'), 2,
+  'the symptoms the phone never saw are still there');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select day_v from seen), gen_random_uuid(), '{"mood": 1}') ->> 'status',
+  'conflict', 'editing the day with the version it read is also a conflict');
+update pg_temp.seen set day_v = pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1');
+insert into public.diary_section (id, day_id, section, state)
+  values ('91000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000a1', 'pain', 'no_symptoms');
+select ok(pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1') > (select day_v from seen),
+  'inserting a section bumps the version of its day');
+update pg_temp.seen set day_v = pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1');
+select is(public.delete_row('diary_symptom', '92000000-0000-4000-8000-0000000000a2', 1, gen_random_uuid()) ->> 'status',
+  'deleted', 'deleting a symptom');
+select ok(pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1') > (select day_v from seen),
+  'deleting a symptom bumps the version of its day');
+insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000b2', '2026-11-20');
+update pg_temp.seen set day_v = pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000b2');
+select is(public.save_change('diary_section', '91000000-0000-4000-8000-0000000000b1', 1, gen_random_uuid(),
+            '{"day_id": "90000000-0000-4000-8000-0000000000b2"}') ->> 'status', 'saved', 'moving a section to another day');
+select ok(pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000b2') > (select day_v from seen),
+  'moving a section bumps the version of the new day too');
+select is((select count(*)::int from public.change_log_view where table_name = 'diary_day'), 0,
+  'bumping the day version alone adds no history entry');
+select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1', pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000a1'), gen_random_uuid()) ->> 'status',
+  'deleted', 'deleting the day with its current version still works and removes its children');
+select is((select count(*)::int from public.diary_symptom where day_id = '90000000-0000-4000-8000-0000000000a1'), 0,
+  'the children went with the day');
+
+-- A-02: an id that belonged to a deleted row cannot be reused ------------------------
+insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
+  values ('50000000-0000-4000-8000-0000000000b1', '2026-11-03 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.1, 'bia');
+select is(public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b1', 1, gen_random_uuid()) ->> 'status',
+  'deleted', 'the reading is deleted');
+select throws_ok(
+  $$ insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
+     values ('50000000-0000-4000-8000-0000000000b1', '2026-11-04 08:00+01', '40000000-0000-4000-8000-0000000000a1', 80.0, 'bia') $$,
+  '23505', 'id belongs to a deleted row', 're-creating a deleted id is rejected (audit A-02)');
+select throws_ok(
+  $$ insert into public.diary_symptom (id, day_id, category, kind, intensity)
+     values ('92000000-0000-4000-8000-0000000000a1', '90000000-0000-4000-8000-0000000000b2', 'digestive', 'nausea', 1) $$,
+  '23505', 'id belongs to a deleted row', 'a symptom removed with its day cannot be re-created with the same id either');
+select is(public.save_change('body_reading', '50000000-0000-4000-8000-0000000000b1', 1, gen_random_uuid(), '{"weight_kg": 60}') ->> 'status',
+  'not_found', 'an old pending change for the deleted id finds nothing');
+select is(public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b1', 1, gen_random_uuid()) ->> 'status',
+  'gone', 'an old pending delete for the deleted id finds nothing');
+
+-- M-01: operation identity ---------------------------------------------------------
+select throws_ok(
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', 0, gen_random_uuid(), '{"mood": 2}') $$,
+  '22023', 'base_version must be 1 or more', 'a base version of 0 is rejected');
+select throws_ok(
+  $$ select public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000b2', -1, gen_random_uuid()) $$,
+  '22023', 'base_version must be 1 or more', 'a negative base version is rejected for deletes too');
+select throws_ok(
+  $$ insert into public.diary_day (id, local_date, last_op_id) values (gen_random_uuid(), '2026-11-21', gen_random_uuid()) $$,
+  '42703', null, 'a direct insert cannot set an operation id: the column no longer exists');
+create temp table d as select pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000b2') as v;
+grant select on pg_temp.d to authenticated;
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from d),
+            '00000000-0000-4000-8000-0000000000e1', '{"mood": 5}') ->> 'status', 'saved', 'operation X saves mood 5');
+select throws_ok(
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from pg_temp.d),
+       '00000000-0000-4000-8000-0000000000e1', '{"mood": 3}') $$,
+  '22023', 'op_id was already used for a different change', 'the same operation id with different content is rejected');
+select is((select mood::int from public.diary_day where id = '90000000-0000-4000-8000-0000000000b2'), 5,
+  'and nothing changed');
+select throws_ok(
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from pg_temp.d) + 1,
+       '00000000-0000-4000-8000-0000000000e1', '{"mood": 5}') $$,
+  '22023', 'op_id was already used for a different change', 'the same operation id with another base version is rejected');
+select throws_ok(
+  $$ select public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from pg_temp.d),
+       '00000000-0000-4000-8000-0000000000e1') $$,
+  '22023', 'op_id was already used for a different change', 'a save operation id cannot be reused for a delete');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from d) + 1,
+            gen_random_uuid(), '{"energy": 2}') ->> 'status', 'saved', 'another change happens in between');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2', (select v from d),
+            '00000000-0000-4000-8000-0000000000e1', '{"mood": 5}') ->> 'status', 'applied',
+  'the identical retry of X after a later change is still applied, not a conflict');
+reset role;
+select is((select count(*)::int from private.sync_op where op_id = '00000000-0000-4000-8000-0000000000e1'), 1,
+  'X is recorded once in the ledger');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
+insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
+  values ('50000000-0000-4000-8000-0000000000b3', '2026-11-05 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.3, 'bia');
+select is(public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b3', 1, '00000000-0000-4000-8000-0000000000e2') ->> 'status',
+  'deleted', 'delete operation Y');
+select is(public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b3', 1, '00000000-0000-4000-8000-0000000000e2') ->> 'status',
+  'applied', 'the same delete retried after a lost response is applied, not gone');
+select throws_ok(
+  $$ select public.save_change('body_reading', '50000000-0000-4000-8000-0000000000b3', 1, '00000000-0000-4000-8000-0000000000e2', '{"weight_kg": 1}') $$,
+  '22023', 'op_id was already used for a different change', 'a delete operation id cannot be reused for a save');
+
+-- M-03: positive saves on every table and deletes on the nine allowed ------------------
+reset role;
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+set local role authenticated;
+select pg_temp.seed_user('c1', 'c2');
+create function pg_temp.first_id(tbl text)
+returns uuid
+language plpgsql
+as $$
+declare r uuid;
+begin
+  execute format('select id from %s order by id limit 1', tbl) into r;
+  return r;
+end;
+$$;
+grant execute on function pg_temp.first_id(text) to authenticated;
+create function pg_temp.touch_col(tbl text)
+returns jsonb
+language sql
+as $$
+  select case tbl
+    when 'public.profile' then '{"display_name": "Synthetic C"}'
+    when 'public.programme' then '{"ends_on": "2027-06-30"}'
+    when 'public.prescription' then '{"notes": "synthetic"}'
+    when 'public.planned_dose' then '{"planned_on": "2026-11-10"}'
+    when 'public.administration' then '{"notes": "synthetic"}'
+    when 'public.device' then '{"name": "Synthetic scale 2"}'
+    when 'public.body_reading' then '{"weight_kg": 69.9}'
+    when 'public.measurement_zone' then '{"name": "Waist 2"}'
+    when 'public.measurement_session' then '{"measured_on": "2026-11-03"}'
+    when 'public.measurement_value' then '{"value_cm": 80.5}'
+    when 'public.diary_day' then '{"mood": 2}'
+    when 'public.diary_section' then '{"section_notes": "synthetic"}'
+    when 'public.diary_symptom' then '{"intensity": 2}'
+  end::jsonb;
+$$;
+grant execute on function pg_temp.touch_col(text) to authenticated;
+select is(public.save_change(split_part(t, '.', 2), pg_temp.first_id(t), pg_temp.ver(split_part(t, '.', 2), pg_temp.first_id(t)),
+            gen_random_uuid(), pg_temp.touch_col(t)) ->> 'status',
+  'saved', 'save_change works on ' || t)
+from pg_temp.data_tables() t;
+-- M-03: with the correct version, only authorisation can stop these -----------------
+create temp table cv as select pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000c1') as v;
+grant select on pg_temp.cv to authenticated;
+reset role;
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') ->> 'status',
+  'not_found', 'user A with the right version cannot change B''s day');
+reset role;
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+set local role authenticated;
+select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid()) ->> 'status',
+  'gone', 'B with password only (aal1) and the right version cannot delete her own day');
+reset role;
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2', 31 * 86400);
+set local role authenticated;
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') ->> 'status',
+  'not_found', 'B with a 31-day-old TOTP and the right version cannot change her own day');
+reset role;
+select is((select mood::int from public.diary_day where id = '90000000-0000-4000-8000-0000000000c1'), 2,
+  'B''s day keeps the value of her own last save (mood 2)');
+select is((select count(*)::int from private.sync_op where user_id = 'a0000000-0000-4000-8000-00000000000a'
+           and row_id = '90000000-0000-4000-8000-0000000000c1'), 0, 'the rejected attempts left nothing in the ledger');
+
+-- Deletes on the nine tables that allow them, children first.
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+set local role authenticated;
+select is(public.delete_row(split_part(t, '.', 2), pg_temp.first_id(t), pg_temp.ver(split_part(t, '.', 2), pg_temp.first_id(t)),
+            gen_random_uuid()) ->> 'status',
+  'deleted', 'delete_row works on ' || t)
+from unnest(array['public.measurement_value', 'public.measurement_session', 'public.body_reading',
+                  'public.administration', 'public.planned_dose', 'public.prescription',
+                  'public.diary_symptom', 'public.diary_section', 'public.diary_day']) with ordinality as x(t, n)
+order by n;
+
+reset role;
+
+select * from finish();
+rollback;
