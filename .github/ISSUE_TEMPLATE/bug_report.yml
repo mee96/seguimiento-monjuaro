@@ -31,7 +31,7 @@ body:
     attributes:
       label: Area
       multiple: true
-      options: [frontend, backend, database, ai, i18n, infra]
+      options: [frontend, database, jobs, ai, i18n, infra]
   - type: textarea
     id: extra
     attributes:
