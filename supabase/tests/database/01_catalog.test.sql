@@ -1,74 +1,131 @@
 -- Check 4 (RLS, FORCE RLS and grants) and the SQL side of check 6 (anonymous access).
--- Evidence for decision P1. Synthetic data only.
+-- Evidence for decision P1. Privileges are checked as EFFECTIVE privileges
+-- (has_*_privilege, which includes grants through PUBLIC and inherited roles)
+-- against an explicit allow-list, and default privileges are checked by creating
+-- new objects inside this transaction. Synthetic data only.
 begin;
 \ir setup.inc
 
-select plan(9);
+select plan(21);
 
--- Every table in the exposed schema has RLS enabled and forced.
+-- Relations of every kind in the schemas we own (tables, partitioned tables, views,
+-- materialized views, foreign tables), and the privileges a role can hold on them.
+create temp view rel as
+  select c.oid, n.nspname || '.' || c.relname as name, c.relkind
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f');
+create temp view priv(p) as
+  values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER');
+
+-- RLS ---------------------------------------------------------------------------
 select is_empty(
-  $$ select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname = 'public' and c.relkind = 'r'
-       and not (c.relrowsecurity and c.relforcerowsecurity) $$,
-  'every public table has RLS enabled and forced');
+  $$ select name from rel where relkind in ('r', 'p')
+     and not exists (select 1 from pg_class c where c.oid = rel.oid and c.relrowsecurity and c.relforcerowsecurity) $$,
+  'every table in public and private has RLS enabled and forced');
+select is((select count(*)::int from pg_policies where policyname like '%\_require\_mfa'), 14,
+  'the restrictive MFA policy (aal2 + TOTP under 30 days) exists on the 13 tables and the history');
+select is_empty(
+  $$ select tablename from pg_policies where policyname like '%\_require\_mfa' and permissive <> 'RESTRICTIVE' $$,
+  'every MFA policy is restrictive');
 
--- The history table too.
+-- Effective table privileges against the allow-list -------------------------------
+select is_empty(
+  $$ select name || ':' || p from rel, priv where has_table_privilege('anon', rel.oid, p) $$,
+  'anon holds no effective privilege on any relation in public or private');
+select is_empty(
+  $$ select name || ':' || a.privilege_type from rel, aclexplode(coalesce((select relacl from pg_class where oid = rel.oid), '{}')) a
+     where a.grantee = 0 $$,
+  'PUBLIC holds no privilege on any relation in public or private');
+select set_eq(
+  $$ select name || ':' || p from rel, priv where has_table_privilege('authenticated', rel.oid, p) $$,
+  $$ select t || ':' || p
+     from unnest(array['public.profile', 'public.programme', 'public.device', 'public.measurement_zone']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE']) p
+     union all
+     select t || ':' || p
+     from unnest(array['public.prescription', 'public.planned_dose', 'public.administration', 'public.body_reading',
+                       'public.measurement_session', 'public.measurement_value', 'public.diary_day',
+                       'public.diary_section', 'public.diary_symptom']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+     union all
+     select unnest(array['private.change_log:SELECT', 'public.change_log_view:SELECT']) $$,
+  'authenticated holds exactly the allowed privileges: no TRUNCATE, REFERENCES or TRIGGER, no DELETE on archived tables, history read-only');
+select is_empty(
+  $$ select name || ':' || p from rel, priv where has_table_privilege('history_writer', rel.oid, p)
+     and name || ':' || p <> 'private.change_log:INSERT' $$,
+  'history_writer can only insert into private.change_log');
+
+-- Sequences, schemas and functions ----------------------------------------------
+select is_empty(
+  $$ select c.oid::regclass::text || ':' || r
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['anon', 'authenticated']) r
+     where n.nspname in ('public', 'private') and c.relkind = 'S'
+       and (has_sequence_privilege(r, c.oid, 'USAGE') or has_sequence_privilege(r, c.oid, 'SELECT')
+            or has_sequence_privilege(r, c.oid, 'UPDATE')) $$,
+  'anon and authenticated hold no privilege on any sequence');
+select ok(not has_schema_privilege('anon', 'private', 'USAGE'), 'anon has no USAGE on schema private');
+select ok(not has_schema_privilege('authenticated', 'private', 'CREATE')
+          and not has_schema_privilege('authenticated', 'public', 'CREATE'),
+  'authenticated cannot create objects in public or private');
+select is_empty(
+  $$ select p.oid::regprocedure::text || ':' || r
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
+     where n.nspname in ('public', 'private') and has_function_privilege(r, p.oid, 'EXECUTE') $$,
+  'no function in public or private is executable by anon or authenticated (PUBLIC included)');
+
+-- Default privileges for new objects, checked on real objects -------------------
+create table public.zz_probe_table (id int);
+create table public.zz_probe_parted (id int) partition by range (id);
+create view public.zz_probe_view as select 1 as x;
+create sequence public.zz_probe_seq;
+create function public.zz_probe_fn() returns int language sql as 'select 1';
+create function private.zz_probe_private_fn() returns int language sql as 'select 1';
+select is_empty(
+  $$ select c.relname || ':' || r || ':' || p
+     from pg_class c, unnest(array['anon', 'authenticated', 'service_role']) r, priv
+     where c.relname in ('zz_probe_table', 'zz_probe_parted', 'zz_probe_view')
+       and has_table_privilege(r, c.oid, p) $$,
+  'a new table, partitioned table or view gets no privilege for anon, authenticated or service_role');
+select is_empty(
+  $$ select r from unnest(array['anon', 'authenticated', 'service_role']) r
+     where has_sequence_privilege(r, 'public.zz_probe_seq', 'USAGE')
+        or has_sequence_privilege(r, 'public.zz_probe_seq', 'SELECT')
+        or has_sequence_privilege(r, 'public.zz_probe_seq', 'UPDATE') $$,
+  'a new sequence gets no privilege for anon, authenticated or service_role');
+select is_empty(
+  $$ select f || ':' || r from unnest(array['public.zz_probe_fn()', 'private.zz_probe_private_fn()']) f,
+       unnest(array['anon', 'authenticated', 'service_role']) r
+     where has_function_privilege(r, f, 'EXECUTE') $$,
+  'a new function in public or private is executable by no Data API role, PUBLIC included');
+
+-- Privileged functions and the history role --------------------------------------
 select ok(
-  (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'private.change_log'::regclass),
-  'private.change_log has RLS enabled and forced');
-
--- anon holds no privilege on any table or view in public or private.
-select is_empty(
-  $$ select table_schema || '.' || table_name || ':' || privilege_type
-     from information_schema.role_table_grants
-     where grantee in ('anon', 'PUBLIC') and table_schema in ('public', 'private') $$,
-  'anon and PUBLIC hold no table privileges');
-
--- authenticated holds only select/insert/update/delete, never truncate, references or trigger.
-select is_empty(
-  $$ select table_schema || '.' || table_name || ':' || privilege_type
-     from information_schema.role_table_grants
-     where grantee = 'authenticated' and table_schema in ('public', 'private')
-       and privilege_type not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') $$,
-  'authenticated never holds TRUNCATE, REFERENCES or TRIGGER');
-
--- Tables that are archived instead of deleted grant no DELETE.
-select is_empty(
-  $$ select table_name from information_schema.role_table_grants
-     where grantee = 'authenticated' and table_schema = 'public' and privilege_type = 'DELETE'
-       and table_name in ('profile', 'programme', 'device', 'measurement_zone') $$,
-  'profile, programme, device and measurement_zone grant no DELETE');
-
--- History is read-only for users.
-select is_empty(
-  $$ select table_schema || '.' || table_name || ':' || privilege_type
-     from information_schema.role_table_grants
-     where grantee = 'authenticated' and table_name in ('change_log', 'change_log_view')
-       and privilege_type <> 'SELECT' $$,
-  'history is select-only for authenticated');
-
--- No default privileges from postgres in public grant anything to the Data API roles or PUBLIC.
-select is_empty(
-  $$ select d.defaclobjtype::text || ':' || case when a.grantee = 0::oid then 'PUBLIC' else a.grantee::regrole::text end || ':' || a.privilege_type
-     from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
-     where d.defaclrole = 'postgres'::regrole
-       and (d.defaclnamespace = 'public'::regnamespace or d.defaclnamespace = 0::oid)
-       and (a.grantee in ('anon'::regrole, 'authenticated'::regrole, 'service_role'::regrole) or a.grantee = 0::oid) $$,
-  'no default privileges from postgres reach anon, authenticated, service_role or PUBLIC');
-
--- None of our functions is executable by anon, authenticated or PUBLIC.
-select is_empty(
-  $$ select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname in ('public', 'private')
-       and (has_function_privilege('anon', p.oid, 'execute')
-            or has_function_privilege('authenticated', p.oid, 'execute')) $$,
-  'no function in public or private is executable by anon or authenticated');
-
--- The history trigger function is security definer with an empty search_path.
-select ok(
-  (select prosecdef and proconfig @> array['search_path=""']
+  (select prosecdef and proconfig @> array['search_path=""'] and proowner = 'history_writer'::regrole
    from pg_proc where oid = 'private.log_change()'::regprocedure),
-  'log_change is security definer with search_path empty');
+  'log_change: security definer, empty search_path, owned by history_writer');
+select ok(
+  (select prosecdef and proconfig @> array['search_path=""'] and proowner = 'postgres'::regrole
+   from pg_proc where oid = 'private.account_exists(uuid)'::regprocedure),
+  'account_exists: security definer, empty search_path, owned by postgres');
+select set_eq(
+  $$ select r from unnest(array['anon', 'authenticated', 'service_role', 'history_writer']) r
+     where has_function_privilege(r, 'private.account_exists(uuid)', 'EXECUTE') $$,
+  array['history_writer'],
+  'account_exists is executable by history_writer only');
+select ok(
+  (select not rolcanlogin and not rolsuper and not rolbypassrls and not rolinherit
+          and not rolcreaterole and not rolcreatedb
+   from pg_roles where rolname = 'history_writer'),
+  'history_writer cannot log in, is not superuser, does not bypass RLS and inherits nothing');
+select is_empty(
+  $$ select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+     where m.member = 'history_writer'::regrole $$,
+  'history_writer is a member of no other role');
+select ok(not has_schema_privilege('history_writer', 'private', 'CREATE'),
+  'history_writer cannot create objects in private');
+select is_empty(
+  $$ select c.oid::regclass::text from pg_class c where c.relowner = 'history_writer'::regrole $$,
+  'history_writer owns no table, view or sequence');
 
 select * from finish();
 rollback;
