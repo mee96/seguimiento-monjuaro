@@ -149,9 +149,9 @@ select is(
    where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
                  'public.delete_row(text,uuid,integer,uuid)'::regprocedure,
                  'private.touch_diary_day()'::regprocedure,
-                 'private.before_insert()'::regprocedure)
+                 'private.check_insert()'::regprocedure)
      and prosecdef and coalesce(proconfig @> array['search_path=""'], false) and proowner = 'sync_writer'::regrole),
-  4, 'save_change, delete_row, touch_diary_day and before_insert: security definer, empty search_path, owned by sync_writer');
+  4, 'save_change, delete_row, touch_diary_day and check_insert: security definer, empty search_path, owned by sync_writer');
 select set_eq(
   $$ select name || ':' || p from rel, priv where has_table_privilege('sync_writer', rel.oid, p) $$,
   $$ select t || ':' || p

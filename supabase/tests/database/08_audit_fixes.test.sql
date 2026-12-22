@@ -4,7 +4,7 @@
 begin;
 \ir setup.inc
 
-select plan(68);
+select plan(69);
 
 create function pg_temp.ver(tbl text, row_id uuid)
 returns int
@@ -212,14 +212,14 @@ reset role;
 -- are in supabase/tests/concurrency; these check the parts a single session can see.
 select is(
   (select count(*)::int from pg_trigger t join pg_class c on c.oid = t.tgrelid
-   where not t.tgisinternal and t.tgname = 'before_insert'
-     and t.tgfoid = 'private.before_insert()'::regprocedure
+   where not t.tgisinternal and t.tgname in ('before_insert', 'recheck_deleted_id')
+     and t.tgfoid = 'private.check_insert()'::regprocedure
      and c.oid in (select unnest(array[
        'public.profile', 'public.programme', 'public.prescription', 'public.planned_dose',
        'public.administration', 'public.device', 'public.body_reading', 'public.measurement_zone',
        'public.measurement_session', 'public.measurement_value', 'public.diary_day',
        'public.diary_section', 'public.diary_symptom']::regclass[]))),
-  13, 'the insert guard runs before every insert on the 13 tables');
+  26, 'the insert guard runs before and after every insert on the 13 tables');
 select is_empty(
   $$ select tgname from pg_trigger where tgname in ('reject_reused_id', 'lock_deleted_id') $$,
   'the old advisory-lock triggers are gone, so a delete never waits for an id lock');
@@ -247,6 +247,25 @@ select lives_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
   'an id rejected without a TOTP can be used once the TOTP is fresh');
 reset role;
+
+-- The check after the insert closes the case where an insert waited on the primary key for
+-- another insert of the same id while a third session deleted that row. That interleaving
+-- cannot be forced, so the check after the insert is tested on its own here.
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
+insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
+  values ('50000000-0000-4000-8000-0000000000b9', '2026-11-05 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.1, 'bia');
+select public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b9', 1, gen_random_uuid());
+reset role;
+alter table public.body_reading disable trigger before_insert;
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
+select throws_ok(
+  $$ insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
+     values ('50000000-0000-4000-8000-0000000000b9', '2026-11-06 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.2, 'bia') $$,
+  '23505', 'id belongs to a deleted row', 'the check after the insert rejects a deleted id on its own');
+reset role;
+alter table public.body_reading enable trigger before_insert;
 
 select * from finish();
 rollback;

@@ -70,8 +70,9 @@ select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000f1',
   'deleted', 'no day touch: the stale day delete goes through and the probe sees it');
 reset role;
 
--- 8. Without the reuse guard, a deleted id can be inserted again.
+-- 8. Without the reuse guard (both of its triggers), a deleted id can be inserted again.
 drop trigger before_insert on public.diary_day;
+drop trigger recheck_deleted_id on public.diary_day;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 select lives_ok(
@@ -99,7 +100,7 @@ select isnt(
    where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
                  'public.delete_row(text,uuid,integer,uuid)'::regprocedure,
                  'private.touch_diary_day()'::regprocedure,
-                 'private.before_insert()'::regprocedure)
+                 'private.check_insert()'::regprocedure)
      and prosecdef and coalesce(proconfig @> array['search_path=""'], false) and proowner = 'sync_writer'::regrole),
   4, 'search_path removed: the catalog probe no longer counts 4');
 

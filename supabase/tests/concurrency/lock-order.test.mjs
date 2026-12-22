@@ -184,7 +184,7 @@ test('re-inserting a day id while the day is being deleted does not deadlock', a
   const deleting = d.start(`select public.delete_row('diary_day', '${day}', ${version}, gen_random_uuid()) ->> 'status';`);
   await blocked('lock_order_d3');
   const reinsert = i.start(`insert into public.diary_day (id, local_date) values ('${day}', '2026-11-04');`);
-  // On the old code the re-insert waits for the deleted row; on the new one it fails at once.
+  // The re-insert waits until the delete ends, then fails on the history of the delete.
   await Promise.race([blocked('lock_order_i3').catch(() => {}), reinsert]);
   await hold.run('commit;');
   const deleted = await deleting;
