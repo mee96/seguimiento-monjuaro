@@ -1,5 +1,5 @@
 // End-to-end tests against the LOCAL Supabase stack (Auth + Data API).
-// Evidence for checks 2a, 5, 6 over HTTP and for decision P2 (option A):
+// Evidence for checks 2a, 5, 6 over HTTP (2a and 5 on diary_day with a positive control; 6 on all 13 tables and the history) and for decision P2 (option A):
 // how the real Auth server sets the TOTP timestamp in the `amr` claim.
 // Synthetic users only; nothing here can reach the real project.
 //
@@ -115,14 +115,6 @@ before(async () => {
   b = await signUpAndSignIn();
 });
 
-test('a password-only session (aal1) reads nothing and cannot write (check 2a)', async () => {
-  const read = await call('/rest/v1/diary_day?select=id', { token: a.aal1 });
-  assert.equal(read.status, 200);
-  assert.deepEqual(read.json, []);
-  const write = await insertDay(a.aal1, randomUUID(), '2027-01-02');
-  assert.ok([401, 403].includes(write.status), `expected 401/403, got ${write.status}`);
-});
-
 test('after TOTP the session is aal2 and the owner can write and read', async () => {
   Object.assign(a, await enrolAndVerify(a.aal1));
   assert.equal(claims(a.aal2).aal, 'aal2');
@@ -131,6 +123,17 @@ test('after TOTP the session is aal2 and the owner can write and read', async ()
   assert.equal(write.status, 201, JSON.stringify(write.json));
   const read = await call('/rest/v1/diary_day?select=id', { token: a.aal2 });
   assert.deepEqual(read.json, [{ id: dayA }]);
+});
+
+test('a password-only session (aal1) reads nothing and cannot write, although the row exists (check 2a)', async () => {
+  // Positive control: the row exists and its owner reads it with aal2.
+  const own = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal2 });
+  assert.deepEqual(own.json, [{ id: dayA }]);
+  const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal1 });
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.json, []);
+  const write = await insertDay(a.aal1, randomUUID(), '2027-01-03');
+  assert.ok([401, 403].includes(write.status), `expected 401/403, got ${write.status}`);
 });
 
 test('another user with aal2 cannot read or change the first user\'s rows (check 5)', async () => {
@@ -150,7 +153,12 @@ test('another user with aal2 cannot read or change the first user\'s rows (check
 });
 
 test('anonymous requests are denied on data tables and history (check 6)', async () => {
-  for (const table of ['diary_day', 'administration', 'prescription', 'body_reading', 'change_log_view']) {
+  const tables = [
+    'profile', 'programme', 'prescription', 'planned_dose', 'administration', 'device', 'body_reading',
+    'measurement_zone', 'measurement_session', 'measurement_value', 'diary_day', 'diary_section',
+    'diary_symptom', 'change_log_view',
+  ];
+  for (const table of tables) {
     const res = await call(`/rest/v1/${table}?select=*`);
     assert.ok([401, 403].includes(res.status), `${table}: expected 401/403, got ${res.status}`);
   }
