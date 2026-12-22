@@ -1,8 +1,24 @@
 import { Routes } from '@angular/router';
+import type { IconName } from './shared/icon';
+
+export const destinations = [
+  { path: '', title: 'Inicio', icon: 'home' },
+  { path: 'diario', title: 'Diario', icon: 'book' },
+  { path: 'registrar', title: 'Registrar', icon: 'plus' },
+  { path: 'cuerpo', title: 'Cuerpo', icon: 'body' },
+  { path: 'tratamiento', title: 'Tratamiento', icon: 'syringe' },
+] satisfies { path: string; title: string; icon: IconName }[];
 
 export const routes: Routes = [
+  ...destinations.map(({ path, title }) => ({
+    path,
+    title,
+    loadComponent: () => import('./features/placeholder').then((m) => m.Placeholder),
+  })),
   {
-    path: '',
-    loadComponent: () => import('./features/today/today').then((module) => module.Today),
+    path: 'estilos',
+    title: 'Estilos',
+    loadComponent: () => import('./features/styles/styles').then((m) => m.Styles),
   },
+  { path: '**', redirectTo: '' },
 ];

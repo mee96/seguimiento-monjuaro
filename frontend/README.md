@@ -1,7 +1,18 @@
 # frontend/
 
-Angular 22 standalone app with a lazy-loaded, static **Hoy** screen at `/`.
-It uses fictional text and does not connect to Supabase yet. PWA support is planned in #6.
+Angular 22 standalone app. The five lazy routes in `src/app/app.routes.ts` share
+a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
+on phones and tablets and a side rail from 1024 px. No data is stored or sent.
+PWA support is planned in #6.
+
+- `src/styles.scss` defines the C2 colour, spacing, radius and shadow tokens,
+  typography, card variants and native button styles. Bricolage Grotesque is
+  served locally with its licence in `public/licenses/`.
+- `src/app/shared/` contains Icon, ScreenHeader and RecordStatus. Pending delivery
+  is an extra indicator displayed alongside a record status.
+- Visit `/estilos` directly to review the components, textures and typography
+  with sample labels. This temporary page lives in `src/app/features/styles/`
+  and should be removed before real use.
 
 ## Development
 

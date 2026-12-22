@@ -1,0 +1,52 @@
+<app-screen-header heading="Estilos" texture="gradient">
+  <small class="lime">Datos de ejemplo</small>
+</app-screen-header>
+<div class="content">
+  <h2>Tarjetas y botones</h2>
+  <div class="grid">
+    <section class="card">
+      <h3>Clara</h3>
+      <div class="row">
+        <button>Principal</button><button class="secondary">Secundario</button
+        ><button disabled>Desactivado</button>
+      </div>
+    </section>
+    <section class="card dark">
+      <h3>Oscura</h3>
+      <div class="row">
+        <button>Principal</button><button class="secondary">Secundario</button
+        ><button disabled>Desactivado</button>
+      </div>
+    </section>
+    <section class="card purple"><h3>Morada</h3></section>
+    <section class="card lime"><h3>Lima</h3></section>
+  </div>
+  <div class="grid">
+    <section class="card">
+      <h2>Estados</h2>
+      <app-record-status status="empty" />
+      <app-record-status status="usual" />
+      <app-record-status status="none" />
+      <app-record-status status="recorded" [pending]="true" />
+      <app-record-status status="conflict" />
+    </section>
+    <section class="card">
+      <h2>Tipografía</h2>
+      <p class="heading-one">Título</p>
+      <h2>Subtítulo</h2>
+      <h3>Encabezado</h3>
+      <p>Texto principal</p>
+      <small>Texto pequeño</small>
+      <p class="minimum">Texto mínimo</p>
+    </section>
+  </div>
+  <section class="card">
+    <h2>Iconos</h2>
+    <div class="row">
+      @for (icon of icons; track icon) {
+        <app-icon [name]="icon" />
+      }
+    </div>
+  </section>
+  <app-screen-header heading="Diario" subtitle="Texto secundario" texture="checks" />
+</div>

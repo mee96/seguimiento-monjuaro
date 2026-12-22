@@ -1,0 +1,25 @@
+.lime:not(.card) {
+  border-radius: var(--radius-pill);
+  padding: var(--space-4) var(--space-10);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: var(--space-12);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-10);
+}
+small:not(.lime) {
+  color: var(--c-texto-2);
+}
+.minimum {
+  color: var(--c-texto-3);
+}

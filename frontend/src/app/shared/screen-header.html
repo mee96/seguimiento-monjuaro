@@ -1,0 +1,39 @@
+<header>
+  <svg aria-hidden="true" viewBox="0 0 480 180" preserveAspectRatio="none">
+    @if (texture() === 'gradient') {
+      <g fill="none" class="waves">
+        <path stroke="var(--c-morado)" stroke-width="92" d="M60 230C180 -20 280 230 420 -60" />
+        <path stroke="var(--c-lavanda)" stroke-width="36" d="M140 230C240 0 340 240 510 -50" />
+        <path stroke="var(--c-lima)" stroke-width="6" d="M230 220C305 90 430 220 510 24" />
+      </g>
+    } @else {
+      <defs>
+        <pattern
+          id="checks"
+          width="80"
+          height="80"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(-12)"
+        >
+          <path fill="var(--c-check)" d="M0 0h40v40H0zM40 40h40v40H40z" />
+        </pattern>
+        <filter id="warp">
+          <feTurbulence type="fractalNoise" baseFrequency=".006" seed="3" result="noise" />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="noise"
+            scale="26"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+      <rect x="-40" y="-40" width="560" height="260" fill="url(#checks)" filter="url(#warp)" />
+    }
+  </svg>
+  <h1 tabindex="-1">{{ heading() }}</h1>
+  @if (subtitle()) {
+    <p>{{ subtitle() }}</p>
+  }
+  <ng-content />
+</header>
