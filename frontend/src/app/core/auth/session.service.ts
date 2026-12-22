@@ -30,7 +30,11 @@ export interface TotpFactor {
 }
 
 export interface SignOutResult {
-  /** false when the server could not be reached: the server session ends on the next sign-out online. */
+  /**
+   * false when the server could not be reached. The device no longer holds the tokens, so it
+   * cannot end that server session later: it stays open until a sign-out of every session
+   * (scope global) from another signed-in device. The app must say so.
+   */
   readonly serverSignedOut: boolean;
 }
 
