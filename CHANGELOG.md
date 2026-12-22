@@ -10,7 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - *Privacy guard* workflow on every push and pull request: file-type guard with its own tests, and gitleaks with Supabase-specific rules over the full history. Scope and limits in `docs/PRIVACY_GUARD.md`.
 
 ### Added
-- `docs/MVP_SCOPE.md`: MVP scope for 1 January 2027 in priority order, including the first version of the wellbeing diary, record states and what stays out of scope.
+- `docs/MVP_SCOPE.md`: MVP scope in two deliveries (1 and 20 January 2027), including the first version of the wellbeing diary, record states and what stays out of scope.
 - Project scaffold from `mee96/project-template`.
 
 ### Changed

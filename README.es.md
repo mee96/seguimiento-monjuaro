@@ -48,7 +48,7 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 | Base de datos, RLS y políticas `aal2` | 📋 Planificado ([#3](../../issues/3)) |
 | Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
 | Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
-| Funcionalidades del MVP: peso, medidas, fotos, inyecciones, panel y calendario, diario de bienestar | 📋 Planificado ([alcance](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
+| Funcionalidades del MVP en dos entregas (1 y 20 de enero) | 📋 Planificado ([alcance](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 

@@ -1,19 +1,32 @@
-# MVP scope (target: 1 January 2027)
+# MVP scope (two deliveries: 1 and 20 January 2027)
 
 The MVP is a functional, stable and secure first version. Nothing here may be cut to meet the date: if the date is at risk, the risk and the alternatives are written down and decided by the owner.
 
 Real personal data is entered only after the security gate ([#5](../../../issues/5)) passes.
 
-## In scope, by priority
+## Deliveries
 
-| # | Feature | Issue |
-| :-- | :--- | :--- |
-| 1 | Weight with history and charts | [#9](../../../issues/9) |
-| 2 | Body measurements with history, one zone per record | [#9](../../../issues/9) |
-| 3 | Private progress photos by date and type (private bucket, short-lived signed URLs, never public) | [#10](../../../issues/10) |
-| 4 | Injection log: date, time, mg, site, side and notes | [#7](../../../issues/7) |
-| 5 | Dashboard and calendar | [#18](../../../issues/18) |
-| 6 | Daily wellbeing diary (first version, see below) | [#8](../../../issues/8) |
+The dates are targets, not permission to skip tests or requirements.
+
+### Delivery 1 (target 1 January 2027)
+
+| Feature | Issue |
+| :--- | :--- |
+| Sign-in with two TOTP factors, persistence and security | [#3](../../../issues/3), [#4](../../../issues/4), [#5](../../../issues/5) |
+| Injection log: date, time, mg, site, side and notes | [#7](../../../issues/7) |
+| Basic injection calendar (under evaluation) | [#7](../../../issues/7) |
+| Daily wellbeing diary (first version, see below) | [#8](../../../issues/8) |
+| Weight and body measurements with history, one zone per record | [#9](../../../issues/9) |
+
+### Delivery 2 (target 20 January 2027)
+
+| Feature | Issue |
+| :--- | :--- |
+| Private progress photos by date and type (private bucket, short-lived signed URLs, never public) | [#10](../../../issues/10) |
+| Weight and measurement charts | [#9](../../../issues/9) |
+| Full visual dashboard and calendar | [#18](../../../issues/18) |
+
+Product priority inside the MVP stays: weight, measurements, photos, injections, dashboard and calendar, diary.
 
 Foundations that every item depends on: schema with RLS and `aal2` ([#3](../../../issues/3)), sign-in with two TOTP factors ([#4](../../../issues/4)), security gate ([#5](../../../issues/5)) and the PWA scaffold ([#6](../../../issues/6)).
 

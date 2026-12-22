@@ -48,7 +48,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | Base de dades, RLS i polítiques `aal2` | 📋 Planificat ([#3](../../issues/3)) |
 | Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
 | Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
-| Funcionalitats del MVP: pes, mesures, fotos, injeccions, tauler i calendari, diari de benestar | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
+| Funcionalitats del MVP en dos lliuraments (1 i 20 de gener) | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 
