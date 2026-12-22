@@ -1,6 +1,26 @@
 # frontend/
 
-Angular PWA. Not scaffolded yet: it is created in issue #6.
+Angular 22 standalone app with a lazy-loaded, static **Hoy** screen at `/`.
+It uses fictional text and requires no configuration. PWA support is planned in #6.
+
+## Development
+
+Use Node.js 22.22.3 or later in the 22.x line and npm. Run from `frontend/`:
+
+```sh
+npm ci
+npm start
+```
+
+Open `http://localhost:4200/`. Run checks in a second terminal:
+
+```sh
+npm run lint
+npm test -- --watch=false
+npm run build
+```
+
+Tests use Vitest with jsdom. The production build is in `dist/seguimiento/browser/`.
 
 ## Configuration (planned in #6)
 

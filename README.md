@@ -43,9 +43,9 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 | Area | State |
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
-| CI | ⚠️ Structural only: build and test steps skip until `frontend/package.json` and `jobs/requirements.txt` exist |
+| CI | ⚠️ Frontend and jobs: structural only, their build and test steps skip until `frontend/package.json` and `jobs/requirements.txt` exist. Database: runs the local Supabase tests |
 | Privacy guard (files + secrets) | ✅ Done |
-| Database, RLS and `aal2` policies | 📋 Planned ([#3](../../issues/3)) |
+| Database, RLS and `aal2` policies | 🧪 Evidence on a local stack only: test migrations and tests in `supabase/` with synthetic data. Schema not approved; nothing applied to the real project ([#3](../../issues/3), [#5](../../issues/5)) |
 | Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
 | Security gate | 📋 Planned ([#5](../../issues/5)) |
 | MVP features in two deliveries (1 and 20 January) | 📋 Planned ([scope](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |

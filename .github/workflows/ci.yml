@@ -1,6 +1,6 @@
 name: CI
 
-# Builds the frontend and checks the Python jobs on every push and pull request
+# Builds the frontend, checks the Python jobs and runs the local database tests on every push and pull request
 # to main/develop. Each job skips its steps if its folder is not set up yet.
 # While that happens the CI is STRUCTURAL ONLY: each skip leaves a notice and a
 # line in the run summary, so a green run is never read as a functional validation.
@@ -38,7 +38,59 @@ jobs:
       - if: steps.check.outputs.exists == 'true'
         run: npm run build
       - if: steps.check.outputs.exists == 'true'
-        run: npm test --if-present -- --watch=false --browsers=ChromeHeadless
+        run: npm test --if-present -- --watch=false
+
+  database:
+    name: Database (Supabase local)
+    # Evidence only: test migrations and security tests on a throwaway local stack
+    # with synthetic data. It never connects to the real project and uses no secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Disable CLI telemetry
+        run: supabase telemetry disable
+      - name: Start the local stack (database, Auth and API only)
+        run: supabase start -x studio,imgproxy,storage-api,realtime,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit
+      - name: Database tests (pgTAP)
+        id: pgtap
+        run: |
+          set -o pipefail
+          supabase test db 2>&1 | tee pgtap.log
+      - uses: actions/setup-node@v4
+        if: always()
+        with:
+          node-version: 22
+      - name: HTTP tests against the local Auth server and Data API
+        id: http
+        if: always()
+        run: |
+          set -o pipefail
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node --test supabase/tests/api/*.test.mjs 2>&1 | tee http.log
+      - name: Summary
+        if: always()
+        env:
+          PGTAP_OUTCOME: ${{ steps.pgtap.outcome }}
+          HTTP_OUTCOME: ${{ steps.http.outcome }}
+        run: |
+          pgtap_line=$(grep -E '^Files=' pgtap.log 2>/dev/null | tail -1)
+          pgtap_result=$(grep -E '^Result:' pgtap.log 2>/dev/null | tail -1)
+          http_pass=$(grep -E '^# pass' http.log 2>/dev/null | awk '{print $3}')
+          http_fail=$(grep -E '^# fail' http.log 2>/dev/null | awk '{print $3}')
+          {
+            echo "### 🧪 Database: evidence on a local Supabase stack with synthetic data"
+            echo ""
+            echo "Not an approved schema; nothing is applied to the real project. Coverage per check, including what is still partial: \`supabase/README.md\`."
+            echo ""
+            echo "| Suite | Step outcome | Tests |"
+            echo "| :--- | :--- | :--- |"
+            echo "| pgTAP | ${PGTAP_OUTCOME:-not run} | ${pgtap_line:-no output} ${pgtap_result} |"
+            echo "| HTTP (Auth + Data API) | ${HTTP_OUTCOME:-not run} | pass ${http_pass:-?}, fail ${http_fail:-?} |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   jobs:
     name: Jobs (Python)

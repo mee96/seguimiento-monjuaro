@@ -43,9 +43,9 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | Àrea | Estat |
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
-| CI | ⚠️ Només estructural: els passos de compilació i proves s'ometen fins que existeixin `frontend/package.json` i `jobs/requirements.txt` |
+| CI | ⚠️ Frontend i jobs: només estructural, els seus passos de compilació i proves s'ometen fins que existeixin `frontend/package.json` i `jobs/requirements.txt`. Base de dades: executa les proves de Supabase local |
 | Privacy guard (fitxers + secrets) | ✅ Fet |
-| Base de dades, RLS i polítiques `aal2` | 📋 Planificat ([#3](../../issues/3)) |
+| Base de dades, RLS i polítiques `aal2` | 🧪 Evidència només en un entorn local: migracions i proves d'assaig a `supabase/` amb dades sintètiques. Esquema sense aprovar; res aplicat al projecte real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
 | Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
 | Funcionalitats del MVP en dos lliuraments (1 i 20 de gener) | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
