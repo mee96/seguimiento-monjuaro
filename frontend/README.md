@@ -1,7 +1,15 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The other four destinations share a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
-on phones and tablets and a side rail from 1024 px. No data is stored or sent.
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The other three destinations share a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
+on phones and tablets and a side rail from 1024 px. Diary examples stay local.
+
+- `/acceso` (lazy password, TOTP verification and two-device setup) and
+  `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
+  `/cuerpo` and `/tratamiento`. Unknown paths resolve through the guarded home route.
+- Inicio offers local sign-out and links back to setup when one verified code
+  remains. The app refreshes the session on return to the foreground and leaves
+  protected screens when the session is no longer ready.
+
 PWA support is planned in #6.
 
 - `src/styles.scss` defines the C2 colour, spacing, radius and shadow tokens,

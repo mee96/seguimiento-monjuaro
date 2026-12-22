@@ -1,0 +1,164 @@
+<app-screen-header
+  heading="Monjuaro"
+  subtitle="Tu seguimiento del tratamiento. Solo entras tú."
+  texture="gradient"
+/>
+<div class="content">
+  @if (offline()) {
+    <p class="card" role="status">
+      Se ha cerrado la sesión en este dispositivo, pero el servidor no ha respondido y allí puede
+      seguir abierta.
+    </p>
+  }
+  @if (state() === 'signed-out') {
+    <form class="card" (submit)="$event.preventDefault(); login(mail.value, password)">
+      <h2>Entrar</h2>
+      <label
+        >Correo<input
+          #mail
+          type="email"
+          name="email"
+          autocomplete="username"
+          required
+          [value]="email"
+      /></label>
+      <div>
+        <label for="password">Contraseña</label>
+        <div class="password">
+          <input
+            id="password"
+            #password
+            [type]="visible() ? 'text' : 'password'"
+            name="password"
+            autocomplete="current-password"
+            required
+          />
+          <button class="toggle" type="button" (click)="visible.set(!visible())">
+            {{ visible() ? 'Ocultar' : 'Mostrar' }}
+          </button>
+        </div>
+      </div>
+      <button [disabled]="pending()" type="submit">Continuar</button>
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
+      }
+      <p>
+        Después te pediremos el código de tu app de autenticación. Sin ese código no se muestra
+        ningún dato.
+      </p>
+    </form>
+    <small
+      >En el ordenador se piden la contraseña y el código cada vez que abres o recargas la página.
+      En la app instalada en el móvil, el código vuelve a pedirse a los 30 días.</small
+    >
+  } @else if (state() === 'loading' || factors.isLoading()) {
+    <p role="status">Cargando…</p>
+  } @else if (factors.error(); as failure) {
+    <div class="card">
+      <p role="alert">{{ message(failure) }}</p>
+      <button type="button" (click)="factors.reload()">Reintentar</button>
+    </div>
+  } @else {
+    <form class="card" (submit)="$event.preventDefault(); verify()">
+      @if (setup()) {
+        <header>
+          <p>Seguridad, alta de la verificación</p>
+          <h2>Dos códigos</h2>
+        </header>
+        <p>
+          Das de alta dos códigos independientes. Los dos sirven igual: si pierdes uno, entras con
+          el otro.
+        </p>
+        @for (step of steps; track step; let i = $index) {
+          <div class="step" [class.done]="verified().length > i">
+            <h3>{{ i + 1 }}. {{ step }}</h3>
+            <small>{{ verified().length > i ? 'Verificado' : 'Pendiente' }}</small>
+          </div>
+        }
+        @if (verified().length >= 2) {
+          <button type="button" (click)="enter()">Entrar</button>
+        } @else if (enrolment(); as item) {
+          <img [src]="item.qrCode" alt="Código QR para tu app de autenticación" />
+          <button
+            #reveal
+            class="secondary"
+            type="button"
+            [attr.aria-expanded]="manual()"
+            (click)="manual.set(!manual())"
+          >
+            {{ manual() ? 'Ocultar' : 'Mostrar la clave' }}
+          </button>
+          @if (manual()) {
+            <strong>{{ item.secret }}</strong>
+          }
+          <small>Solo se muestra ahora: Monjuaro no la guarda.</small>
+        } @else {
+          <button type="button" [disabled]="pending()" (click)="start()">Empezar</button>
+        }
+      } @else {
+        <header>
+          <p>Paso 2 de 2</p>
+          <h2>Código</h2>
+        </header>
+        @if (state() === 'totp-expired') {
+          <p class="notice">
+            Han pasado 30 días desde tu último código. Tus datos vuelven a mostrarse en cuanto lo
+            verifiques.
+          </p>
+        }
+        @if (verified().length > 1) {
+          <fieldset>
+            <legend>¿Desde qué dispositivo?</legend>
+            <div class="options">
+              @for (factor of verified(); track factor.id; let i = $index) {
+                <label>
+                  <input
+                    type="radio"
+                    name="device"
+                    [checked]="selected() === i"
+                    (change)="selected.set(i)"
+                  />
+                  <span>{{ factor.friendlyName || 'Código ' + (i + 1) }}</span>
+                </label>
+              }
+            </div>
+          </fieldset>
+        }
+      }
+      @if (!setup() || enrolment()) {
+        <div>
+          <label for="digits">Escribe el código de 6 cifras</label>
+          @if (!setup()) {
+            <p>
+              Ábrelo en la app de autenticación donde diste de alta Monjuaro. Cambia cada 30
+              segundos.
+            </p>
+          }
+          <input
+            id="digits"
+            #digits
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            [value]="code()"
+            (input)="updateCode(digits)"
+          />
+        </div>
+        <button
+          type="submit"
+          [disabled]="pending() || code().length !== 6 || (!enrolment() && !verified().length)"
+        >
+          Verificar
+        </button>
+      }
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
+      }
+      @if (!setup()) {
+        <p>Si has perdido uno de los dos, entra con el otro.</p>
+      }
+    </form>
+  }
+  @if (state() !== 'loading' && state() !== 'signed-out') {
+    <app-sign-out>{{ setup() ? 'Cerrar sesión' : 'Volver' }}</app-sign-out>
+  }
+</div>

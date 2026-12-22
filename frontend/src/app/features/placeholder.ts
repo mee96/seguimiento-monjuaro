@@ -6,7 +6,7 @@ import { ScreenHeader } from '../shared/screen-header';
   selector: 'app-placeholder',
   imports: [ScreenHeader],
   template: `
-    <app-screen-header [heading]="title" [texture]="title === 'Inicio' ? 'gradient' : 'checks'" />
+    <app-screen-header [heading]="title" texture="checks" />
     <div class="content"><p class="card">Pantalla en preparación.</p></div>
   `,
 })

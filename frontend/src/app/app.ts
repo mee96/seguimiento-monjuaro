@@ -1,5 +1,8 @@
+import { toSignal } from '@angular/core/rxjs-interop';
+import { SessionService } from './core/auth/session.service';
 import {
   afterNextRender,
+  effect,
   signal,
   computed,
   DestroyRef,
@@ -8,11 +11,15 @@ import {
   inject,
   Injector,
 } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { destinations } from './app.routes';
 import { Icon } from './shared/icon';
 
 @Component({
+  host: {
+    '[class.access]': "path() === 'acceso'",
+    '(document:visibilitychange)': 'onVisibilityChange()',
+  },
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
   templateUrl: './app.html',
@@ -26,7 +33,28 @@ export class App {
       : destinations,
   );
 
+  private readonly router = inject(Router);
+  private readonly session = inject(SessionService);
+  private readonly state = toSignal(this.session.state$, { requireSync: true });
+  protected readonly path = computed(
+    () =>
+      this.router.lastSuccessfulNavigation()?.finalUrl?.root.children['primary']?.segments[0]
+        ?.path ?? '',
+  );
+  protected readonly blocked = computed(
+    () => this.path() !== 'acceso' && this.path() !== 'estilos' && this.state() !== 'ready',
+  );
+
+  protected onVisibilityChange() {
+    if (document.visibilityState === 'visible') void this.session.refresh();
+  }
+
   constructor() {
+    effect(() => {
+      if (this.router.lastSuccessfulNavigation() && this.blocked())
+        void this.router.navigateByUrl('/acceso', { replaceUrl: true });
+    });
+
     const media = window.matchMedia?.('(min-width: 1024px)');
     if (!media) return;
     const sync = () => this.wide.set(media.matches);
