@@ -92,6 +92,21 @@ describe('SessionService', () => {
     expect(store.getItem(SESSION_STORAGE_KEY)).toBeNull();
   });
 
+  it('removes an unverified factor with the same name left by an interrupted enrolment, never a verified one', async () => {
+    const { service, fake } = setup({
+      hasSession: true,
+      level: 'aal1',
+      factors: [{ id: 'verified-1', friendly_name: 'Phone' }],
+      unverified: [
+        { id: 'stale-1', friendly_name: 'Phone', factor_type: 'totp', status: 'unverified' },
+        { id: 'other-1', friendly_name: 'Laptop', factor_type: 'totp', status: 'unverified' },
+      ],
+    });
+    await service.enrolTotp('Phone');
+    expect(fake.calls).toEqual(['unenroll:stale-1', 'enroll:totp']);
+    expect(fake.state.unverified.map((f) => f.id)).toEqual(['other-1']);
+  });
+
   it('lists verified TOTP factors', async () => {
     const { service } = setup({ factors: [{ id: 'f1', friendly_name: 'Phone' }, { id: 'f2' }] });
     expect(await service.listTotpFactors()).toEqual([

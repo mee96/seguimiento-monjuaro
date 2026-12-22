@@ -16,6 +16,7 @@ export interface FakeAuthState {
   signOutError: unknown;
   signOutThrows: boolean;
   factors: { id: string; friendly_name?: string }[];
+  unverified: { id: string; friendly_name?: string; factor_type: string; status: string }[];
 }
 
 /** A stand-in for supabase.auth with only the calls the session service makes. */
@@ -29,6 +30,7 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
     signOutError: null,
     signOutThrows: false,
     factors: [],
+    unverified: [],
     ...initial,
   };
   const calls: string[] = [];
@@ -62,7 +64,20 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
     },
     mfa: {
       async listFactors() {
-        return { data: { totp: state.factors, all: state.factors }, error: null };
+        const verified = state.factors.map((f) => ({
+          ...f,
+          factor_type: 'totp',
+          status: 'verified',
+        }));
+        return {
+          data: { totp: state.factors, all: [...verified, ...state.unverified] },
+          error: null,
+        };
+      },
+      async unenroll(params: { factorId: string }) {
+        calls.push(`unenroll:${params.factorId}`);
+        state.unverified = state.unverified.filter((f) => f.id !== params.factorId);
+        return { data: { id: params.factorId }, error: null };
       },
       async enroll(params: { factorType: string; friendlyName: string }) {
         calls.push(`enroll:${params.factorType}`);

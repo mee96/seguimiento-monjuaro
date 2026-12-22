@@ -108,6 +108,7 @@ export class SessionService implements OnDestroy {
 
   /** Starts a TOTP enrolment. It only counts once verifyTotp succeeds with a code from the app. */
   async enrolTotp(friendlyName: string): Promise<TotpEnrolment> {
+    await this.removeUnverifiedTotp(friendlyName);
     const { data, error } = await this.auth.mfa.enroll({ factorType: 'totp', friendlyName });
     if (error) {
       throw toAuthFailure(error);
@@ -148,6 +149,27 @@ export class SessionService implements OnDestroy {
     }
     this.stateSubject.next('signed-out');
     return { serverSignedOut };
+  }
+
+  /**
+   * An enrolment interrupted by a reload leaves an unverified factor with the same name, and the
+   * next enrol would fail. Remove only unverified TOTP factors with that name, never a verified one.
+   */
+  private async removeUnverifiedTotp(friendlyName: string): Promise<void> {
+    const { data, error } = await this.auth.mfa.listFactors();
+    if (error) {
+      throw toAuthFailure(error);
+    }
+    const stale = data.all.filter(
+      (f) =>
+        f.factor_type === 'totp' && f.status === 'unverified' && f.friendly_name === friendlyName,
+    );
+    for (const factor of stale) {
+      const { error: unenrolError } = await this.auth.mfa.unenroll({ factorId: factor.id });
+      if (unenrolError) {
+        throw toAuthFailure(unenrolError);
+      }
+    }
   }
 
   private async computeState(): Promise<SessionState> {
