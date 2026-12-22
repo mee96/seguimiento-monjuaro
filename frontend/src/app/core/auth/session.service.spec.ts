@@ -3,7 +3,7 @@ import { AuthApiError } from '@supabase/supabase-js';
 import { firstValueFrom } from 'rxjs';
 import { MemoryStore, SESSION_STORE } from '../supabase/session-storage';
 import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
-import { SUPABASE_CLIENT } from '../supabase/supabase-client';
+import { retryingLoader, SUPABASE_CLIENT } from '../supabase/supabase-client';
 import { AuthFailure } from './auth-failure';
 import { NOW_SECONDS, SESSION_CHECK_TIMEOUT_MS, SessionService } from './session.service';
 import { fakeSupabase, FakeAuthState, storeFakeSession } from './testing/fake-supabase';
@@ -20,7 +20,7 @@ function setup(
   const fake = fakeSupabase(store, initial);
   TestBed.configureTestingModule({
     providers: [
-      { provide: SUPABASE_CLIENT, useValue: Promise.resolve(fake.client) },
+      { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => NOW },
     ],
@@ -149,7 +149,7 @@ describe('SessionService', () => {
     const fake = fakeSupabase(store);
     TestBed.configureTestingModule({
       providers: [
-        { provide: SUPABASE_CLIENT, useValue: Promise.resolve(fake.client) },
+        { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
         { provide: SESSION_STORE, useValue: stubborn },
         { provide: NOW_SECONDS, useValue: () => NOW },
       ],
@@ -209,7 +209,7 @@ describe('SessionService', () => {
     vi.spyOn(fake.client.auth, 'getSession').mockReturnValue(new Promise(() => undefined));
     TestBed.configureTestingModule({
       providers: [
-        { provide: SUPABASE_CLIENT, useValue: Promise.resolve(fake.client) },
+        { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
         { provide: SESSION_STORE, useValue: store },
         { provide: NOW_SECONDS, useValue: () => NOW },
         { provide: SESSION_CHECK_TIMEOUT_MS, useValue: 10 },
@@ -219,14 +219,17 @@ describe('SessionService', () => {
   });
 
   describe('when the client library cannot be loaded', () => {
-    function setupUnloadable(prepare: (store: MemoryStore) => void = () => undefined) {
+    function setupUnloadable(
+      prepare: (store: MemoryStore) => void = () => undefined,
+      load: () => Promise<unknown> = () =>
+        Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+    ) {
       const store = new MemoryStore();
       prepare(store);
-      const failed = Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
-      failed.catch(() => undefined);
       TestBed.configureTestingModule({
         providers: [
-          { provide: SUPABASE_CLIENT, useValue: failed },
+          { provide: SUPABASE_CLIENT, useValue: retryingLoader(load) },
+          { provide: SESSION_CHECK_TIMEOUT_MS, useValue: 20 },
           { provide: SESSION_STORE, useValue: store },
           { provide: NOW_SECONDS, useValue: () => NOW },
         ],
@@ -246,6 +249,31 @@ describe('SessionService', () => {
       await expect(service.signIn('user@example.test', 'Synthetic-pass')).rejects.toEqual(
         new AuthFailure('network'),
       );
+    });
+
+    it('tries the library again on the next use once the network is back', async () => {
+      const store = new MemoryStore();
+      const fake = fakeSupabase(store);
+      let attempts = 0;
+      const service = setupUnloadable(undefined, () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new TypeError('Failed to fetch dynamically imported module'))
+          : Promise.resolve(fake.client);
+      });
+      await expect(service.signIn('user@example.test', 'Synthetic-pass')).rejects.toEqual(
+        new AuthFailure('network'),
+      );
+      expect(await service.signIn('user@example.test', 'Synthetic-pass')).toBe('needs-totp');
+      expect(attempts).toBe(2);
+    });
+
+    it('does not stay loading when loading the library never answers', async () => {
+      const service = setupUnloadable(
+        (s) => storeFakeSession(s, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] }),
+        () => new Promise(() => undefined),
+      );
+      expect(await service.refresh()).toBe('ready');
     });
   });
 });

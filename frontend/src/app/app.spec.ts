@@ -42,7 +42,7 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
-      { provide: SUPABASE_CLIENT, useValue: Promise.resolve(fake.client) },
+      { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => now },
     ],

@@ -54,7 +54,7 @@ async function stateWith(fetchImpl: typeof fetch, online = true): Promise<string
   );
   TestBed.configureTestingModule({
     providers: [
-      { provide: SUPABASE_CLIENT, useValue: client },
+      { provide: SUPABASE_CLIENT, useValue: () => client },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => NOW },
       { provide: SESSION_CHECK_TIMEOUT_MS, useValue: 300 },

@@ -71,41 +71,40 @@ const STORED_KEYS = [
 
 @Injectable({ providedIn: 'root' })
 export class SessionService implements OnDestroy {
-  private readonly client = inject(SUPABASE_CLIENT);
+  private readonly loadClient = inject(SUPABASE_CLIENT);
   private readonly store = inject(SESSION_STORE);
   private readonly now = inject(NOW_SECONDS);
   private readonly checkTimeoutMs = inject(SESSION_CHECK_TIMEOUT_MS);
   private readonly isOnline = inject(IS_ONLINE);
   private readonly stateSubject = new BehaviorSubject<SessionState>('loading');
-  private unsubscribe: () => void = () => undefined;
+  private unsubscribe: (() => void) | null = null;
   private destroyed = false;
 
   /** Read-only session state. Emits the current value on subscription. */
   readonly state$: Observable<SessionState> = this.stateSubject.asObservable();
 
   constructor() {
-    void this.client
-      .then((client) => {
-        if (this.destroyed) {
-          return;
-        }
-        const { data } = client.auth.onAuthStateChange(() => {
-          // Supabase advises against calling the client inside this callback.
-          setTimeout(() => void this.refresh(), 0);
-        });
-        this.unsubscribe = () => data.subscription.unsubscribe();
-      })
-      .catch(() => undefined);
     void this.refresh();
   }
 
+  /** The client's auth API. Loads the library on first use and listens to its auth events. */
   private async auth(): Promise<SupabaseClient['auth']> {
+    let client: SupabaseClient;
     try {
-      return (await this.client).auth;
+      client = await this.loadClient();
     } catch {
-      // The library chunk could not be loaded, usually because there is no network.
+      // The library chunk could not be loaded, usually because there is no network. The next
+      // call tries again.
       throw new AuthFailure('network');
     }
+    if (!this.unsubscribe && !this.destroyed) {
+      const { data } = client.auth.onAuthStateChange(() => {
+        // Supabase advises against calling the client inside this callback.
+        setTimeout(() => void this.refresh(), 0);
+      });
+      this.unsubscribe = () => data.subscription.unsubscribe();
+    }
+    return client.auth;
   }
 
   get state(): SessionState {
@@ -114,7 +113,7 @@ export class SessionService implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.unsubscribe();
+    this.unsubscribe?.();
   }
 
   /** Recomputes the state from the current tokens. Never throws. */
@@ -219,12 +218,16 @@ export class SessionService implements OnDestroy {
       if (!this.isOnline()) {
         return this.offlineState();
       }
-      const auth = await this.auth();
-      const read = await this.withTimeout(auth.getSession());
+      // The timeout covers loading the library too: a network that never answers must not
+      // leave the app loading.
+      const read = await this.withTimeout(
+        this.auth().then(async (auth) => ({ auth, session: await auth.getSession() })),
+      );
       if (read === TIMED_OUT) {
         return this.offlineState();
       }
-      const { data: sessionData, error: sessionError } = read;
+      const { auth } = read;
+      const { data: sessionData, error: sessionError } = read.session;
       if (!sessionData.session) {
         return isRetryableAuthError(sessionError) ? this.offlineState() : 'signed-out';
       }
