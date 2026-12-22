@@ -44,7 +44,7 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 | :--- | :--- |
 | Estructura del repositorio, labels, milestones | ✅ Hecho |
 | CI | ✅ Frontend: lint, compilación y pruebas. Base de datos: pruebas de Supabase local. ⚠️ Jobs: solo estructural, sus pasos se omiten hasta que exista `jobs/requirements.txt` |
-| Base del frontend | 🧪 App Angular con una única pantalla *Hoy* estática y texto ficticio. Todavía sin PWA, acceso, navegación ni datos guardados ([#6](../../issues/6)) |
+| Base del frontend | 🧪 App Angular con la base visual, navegación adaptable y pantallas provisionales. Todavía sin PWA, acceso, pantallas reales ni datos guardados ([#6](../../issues/6)) |
 | Privacy guard (archivos + secretos) | ✅ Hecho |
 | Base de datos, RLS y políticas `aal2` | 🧪 Evidencia solo en un entorno local: migraciones y pruebas de ensayo en `supabase/` con datos sintéticos. Esquema sin aprobar; nada aplicado al proyecto real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
@@ -97,7 +97,8 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       └── features/today/
+│       ├── features/
+│       └── shared/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,10 +113,11 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 ```bash
 cd frontend
 npm ci
+cp .env.example .env    # Rellena los dos valores públicos
 npm start
 ```
 
-> Abre `http://localhost:4200` ✨ Todavía no hace falta configurar nada.
+> Abre `http://localhost:4200` ✨ Sin `frontend/.env` la app no arranca. Los valores todavía no se usan para conectar con Supabase.
 
 ### Supabase
 
@@ -140,7 +142,7 @@ cp .env.example .env    # Rellena los valores
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables de entorno
 
-**Planificado, todavía sin uso.** Angular CLI no lee archivos `.env`. Un pequeño script (`frontend/scripts/set-env.mjs`, issue #6) convertirá estas variables en un archivo de entorno generado e ignorado por git antes de cada arranque y compilación; ver `frontend/README.md`. Aquí solo van los nombres, nunca los valores.
+**Frontend:** Angular CLI no lee archivos `.env`. Antes de cada arranque, compilación o modo watch, `frontend/scripts/set-env.mjs` comprueba estas variables y escribe un archivo de entorno generado e ignorado por git; ver `frontend/README.md`. Solo acepta valores públicos. **Jobs:** planificado, todavía sin uso. Aquí solo van los nombres, nunca los valores.
 
 ```env
 # frontend/.env
