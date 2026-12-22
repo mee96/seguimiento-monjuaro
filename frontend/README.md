@@ -1,7 +1,7 @@
 # frontend/
 
 Angular 22 standalone app with a lazy-loaded, static **Hoy** screen at `/`.
-It uses fictional text and requires no configuration. PWA support is planned in #6.
+It uses fictional text and does not connect to Supabase yet. PWA support is planned in #6.
 
 ## Development
 
@@ -9,6 +9,8 @@ Use Node.js 22.22.3 or later in the 22.x line and npm. Run from `frontend/`:
 
 ```sh
 npm ci
+cp .env.example .env
+# Fill in both public values in .env before starting.
 npm start
 ```
 
@@ -20,21 +22,27 @@ npm test -- --watch=false
 npm run build
 ```
 
-Tests use Vitest with jsdom. The production build is in `dist/seguimiento/browser/`.
+Tests run the Node test suite first, then Angular tests with Vitest and jsdom. The production build is in `dist/seguimiento/browser/`.
 
-## Configuration (planned in #6)
+## Configuration
 
-Angular CLI does not load `.env` files the way Vite does, so `import.meta.env` and
-`process.env` are **not** available in the app. The mechanism will be:
+For local development, `npm start` needs `frontend/.env` unless both variables are
+already set in the process environment. On Cloudflare Pages, set them in the build
+environment. Process variables take precedence over the file.
 
-1. `frontend/scripts/set-env.mjs` reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` from the
-   process environment and fails if one is missing.
-2. It writes `src/environments/environment.generated.ts` (git-ignored), which
-   `environment.ts` re-exports.
-3. `package.json` runs it before every start and build:
-   `"prestart": "node --env-file-if-exists=.env scripts/set-env.mjs"`,
-   `"prebuild": "node scripts/set-env.mjs"`.
-4. Locally the values come from `frontend/.env` (Node's `--env-file` flag, no extra
-   dependency). On Cloudflare Pages they are build environment variables.
+- `SUPABASE_URL` must use HTTPS, or HTTP on `localhost` or `127.0.0.1` only.
+  Credentials, query strings and fragments are rejected.
+- `SUPABASE_ANON_KEY` must be a publishable key or a JWT with the `anon` role.
+  The script checks the role without verifying the signature. Never use a secret
+  key or a `service_role` JWT. These values can be bundled into the browser app.
 
-Only public values go through this path. The `service_role` key never reaches the frontend.
+Before `npm start`, `npm run build` and `npm run watch`, `npm run set-env` loads
+`.env` if present and runs `scripts/set-env.mjs`. It generates the ignored file
+`src/environments/environment.generated.ts`. Import `environment` from
+`src/environments/environment.ts` to access `supabaseUrl` and `supabaseAnonKey`.
+Restart the command after changing the values.
+
+Missing or invalid values stop the command and remove any previous generated file.
+Blank values count as missing. Only when `GITHUB_ACTIONS=true` and **both** values
+are missing does the script announce and use placeholders (`https://example.invalid`
+and `ci-placeholder`) for the build check. Setting `CI=true` alone does not enable them.
