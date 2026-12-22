@@ -27,6 +27,8 @@ $$;
 
 -- Every operation applied through save_change or delete_row, kept while the account exists.
 -- The operation id is unique, so the same id can never be applied twice, even concurrently.
+-- It stores a SHA-256 of the changes, never the changes themselves: no second copy of
+-- health data, and still enough to tell the same operation from a different one.
 create table private.sync_op (
   op_id        uuid primary key,
   user_id      uuid not null references auth.users (id) on delete cascade,
@@ -34,7 +36,7 @@ create table private.sync_op (
   row_id       uuid not null,
   kind         text not null check (kind in ('save', 'delete')),
   base_version integer not null,
-  changes      jsonb,
+  changes_sha  bytea,
   applied_at   timestamptz not null default now()
 );
 create index sync_op_user_id_idx on private.sync_op (user_id);
@@ -190,6 +192,16 @@ as $$
   end;
 $$;
 
+-- jsonb text output is canonical (keys sorted, no duplicates), so equal changes give equal hashes.
+create function private.changes_sha(changes jsonb)
+returns bytea
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when changes is null then null else pg_catalog.sha256(pg_catalog.convert_to(changes::text, 'UTF8')) end;
+$$;
+
 -- A retry of an operation already in the ledger is "applied" only if it is the same
 -- operation: same user (RLS), table, row, kind, base version and changes. Anything else
 -- reusing the id is an error, never a silent success.
@@ -202,7 +214,7 @@ set search_path = ''
 as $$
 begin
   if prev.table_name <> tbl_name or prev.row_id <> row_id or prev.kind <> op_kind
-     or prev.base_version <> base_version or prev.changes is distinct from changes then
+     or prev.base_version <> base_version or prev.changes_sha is distinct from private.changes_sha(changes) then
     raise exception 'op_id was already used for a different change' using errcode = 'invalid_parameter_value';
   end if;
 end;
@@ -210,9 +222,9 @@ $$;
 
 -- These run inside save_change and delete_row as sync_writer.
 grant execute on function private.lock_parent_days(regclass, uuid, jsonb), private.parent_of(regclass, jsonb),
-  private.replay(private.sync_op, text, uuid, text, integer, jsonb) to sync_writer;
+  private.changes_sha(jsonb), private.replay(private.sync_op, text, uuid, text, integer, jsonb) to sync_writer;
 revoke execute on function private.lock_parent_days(regclass, uuid, jsonb), private.parent_of(regclass, jsonb),
-  private.replay(private.sync_op, text, uuid, text, integer, jsonb) from public, anon, authenticated;
+  private.changes_sha(jsonb), private.replay(private.sync_op, text, uuid, text, integer, jsonb) from public, anon, authenticated;
 
 -- save_change, as before plus:
 --   base_version must be 1 or more (M-01);
@@ -269,8 +281,8 @@ begin
       returning to_jsonb(t)', tbl, cols, tbl)
     into result using id, base_version, changes;
   if result is not null then
-    insert into private.sync_op (op_id, user_id, table_name, row_id, kind, base_version, changes)
-    values (op_id, (result ->> 'user_id')::uuid, table_name, id, 'save', base_version, changes);
+    insert into private.sync_op (op_id, user_id, table_name, row_id, kind, base_version, changes_sha)
+    values (op_id, (result ->> 'user_id')::uuid, table_name, id, 'save', base_version, private.changes_sha(changes));
     return jsonb_build_object('status', 'saved', 'row', result, 'parent', private.parent_of(tbl, result));
   end if;
 
@@ -326,7 +338,7 @@ begin
   execute format('delete from %s t where t.id = $1 and t.version = $2 returning to_jsonb(t)', tbl)
     into deleted_row using id, base_version;
   if deleted_row is not null then
-    insert into private.sync_op (op_id, user_id, table_name, row_id, kind, base_version, changes)
+    insert into private.sync_op (op_id, user_id, table_name, row_id, kind, base_version, changes_sha)
     values (op_id, (deleted_row ->> 'user_id')::uuid, table_name, id, 'delete', base_version, null);
     return jsonb_build_object('status', 'deleted', 'row', null, 'parent', private.parent_of(tbl, deleted_row));
   end if;

@@ -4,7 +4,7 @@
 begin;
 \ir setup.inc
 
-select plan(60);
+select plan(61);
 
 create function pg_temp.ver(tbl text, row_id uuid)
 returns int
@@ -114,6 +114,10 @@ select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000b2'
 reset role;
 select is((select count(*)::int from private.sync_op where op_id = '00000000-0000-4000-8000-0000000000e1'), 1,
   'X is recorded once in the ledger');
+select is((select count(*)::int from information_schema.columns
+           where table_schema = 'private' and table_name = 'sync_op' and data_type in ('jsonb', 'json', 'text')
+             and column_name not in ('table_name', 'kind')), 0,
+  'the ledger keeps only a hash of the changes, no second copy of the content');
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
