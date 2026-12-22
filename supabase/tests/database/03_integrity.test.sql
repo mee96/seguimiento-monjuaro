@@ -22,17 +22,20 @@ insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-
 select is((select count(*)::int from public.diary_day), 1, 'a retried insert creates one row');
 select is((select version from public.diary_day), 1, 'a new row starts at version 1');
 
--- Optimistic concurrency: a stale version affects 0 rows and nothing is overwritten (D4).
-with u as (update public.diary_day set mood = 4 where id = '90000000-0000-4000-8000-0000000000a1' and version = 1 returning version)
-  select is((select version from u), 2, 'an update with the current version succeeds and bumps the version');
-with u as (update public.diary_day set mood = 1 where id = '90000000-0000-4000-8000-0000000000a1' and version = 1 returning 1)
-  select is((select count(*)::int from u), 0, 'an update with a stale version affects 0 rows');
+-- Optimistic concurrency, enforced by the server (D4, P8): see 07_p8_writes for the full set.
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid(), '{"mood": 4}') #>> '{row,version}',
+  '2', 'an update with the current version succeeds and bumps the version');
+select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', 1, gen_random_uuid(), '{"mood": 1}') ->> 'status',
+  'conflict', 'an update with a stale version is a conflict');
 select is((select mood::int from public.diary_day), 4, 'the stale update did not overwrite the value');
 
--- id, user_id and created_at cannot change.
+-- id, user_id and created_at cannot change, even for the table owner.
+reset role;
 select throws_ok(
   $$ update public.diary_day set id = '90000000-0000-4000-8000-0000000000ff' $$,
-  '23514', null, 'id cannot change');
+  '23514', 'id, user_id and created_at cannot change', 'id cannot change');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+set local role authenticated;
 
 -- D7: a late administration does not move or remove planned dates.
 insert into public.administration (id, prescription_id, planned_dose_id, administered_at, administered_tz, dose_mg, prescribed_dose_mg, site, side)
@@ -55,15 +58,15 @@ select throws_ok(
 
 -- No cascade between data tables: a prescription in use cannot be deleted.
 select throws_ok(
-  $$ delete from public.prescription where id = '10000000-0000-4000-8000-0000000000a1' $$,
+  $$ select pg_temp.del('prescription', '10000000-0000-4000-8000-0000000000a1') $$,
   '23503', null, 'a prescription with planned dates or administrations cannot be deleted');
 
 -- D8: history survives deletion of the original rows, including cascaded children.
 insert into public.diary_section (id, day_id, section, state) values
   ('91000000-0000-4000-8000-0000000000a1', '90000000-0000-4000-8000-0000000000a1', 'general', 'as_usual'),
   ('91000000-0000-4000-8000-0000000000a2', '90000000-0000-4000-8000-0000000000a1', 'pain', 'no_symptoms');
-delete from public.diary_day where id = '90000000-0000-4000-8000-0000000000a1';
-delete from public.administration where id = '30000000-0000-4000-8000-0000000000a1';
+select pg_temp.del('diary_day', '90000000-0000-4000-8000-0000000000a1');
+select pg_temp.del('administration', '30000000-0000-4000-8000-0000000000a1');
 
 select is((select count(*)::int from public.diary_section), 0, 'deleting a day removes its sections');
 select is(

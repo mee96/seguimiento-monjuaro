@@ -15,8 +15,8 @@ select pg_temp.seed_a();
 -- masked by the unique planned_dose_id constraint.
 insert into public.planned_dose (id, prescription_id, planned_on, source)
   values ('20000000-0000-4000-8000-0000000000a2', '10000000-0000-4000-8000-0000000000a1', '2026-11-08', 'generated');
-update public.diary_day set mood = 4 where id = '90000000-0000-4000-8000-0000000000a1';
-delete from public.diary_symptom where id = '92000000-0000-4000-8000-0000000000a2';
+select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 4}');
+select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
 reset role;
 select pg_temp.snapshot_a();
 
@@ -36,10 +36,8 @@ reset role;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal1');
 set local role authenticated;
 select is(pg_temp.try_select(t), '0', 'aal1 reads 0 rows in ' || t) from pg_temp.data_tables() t;
-select is(pg_temp.try_update(t), '0', 'aal1 updates 0 rows in ' || t) from pg_temp.data_tables() t;
-select is(pg_temp.try_delete(t),
-  case when t in ('public.profile', 'public.programme', 'public.device', 'public.measurement_zone') then '42501' else '0' end,
-  'aal1 deletes nothing in ' || t) from pg_temp.data_tables() t;
+select is(pg_temp.try_update(t), '42501', 'aal1 cannot update ' || t || ' directly (P8)') from pg_temp.data_tables() t;
+select is(pg_temp.try_delete(t), '42501', 'aal1 cannot delete from ' || t || ' directly (P8)') from pg_temp.data_tables() t;
 select is(pg_temp.try_insert_copy(t), '42501', 'aal1 insert rejected by RLS in ' || t) from pg_temp.data_tables() t;
 select is((select count(*)::int from public.change_log_view), 0, 'aal1 reads 0 of her 2 history entries');
 
@@ -48,10 +46,8 @@ reset role;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
 set local role authenticated;
 select is(pg_temp.try_select(t), '0', 'B reads 0 of A''s rows in ' || t) from pg_temp.data_tables() t;
-select is(pg_temp.try_update(t), '0', 'B updates 0 of A''s rows in ' || t) from pg_temp.data_tables() t;
-select is(pg_temp.try_delete(t),
-  case when t in ('public.profile', 'public.programme', 'public.device', 'public.measurement_zone') then '42501' else '0' end,
-  'B deletes none of A''s rows in ' || t) from pg_temp.data_tables() t;
+select is(pg_temp.try_update(t), '42501', 'B cannot update ' || t || ' directly (P8)') from pg_temp.data_tables() t;
+select is(pg_temp.try_delete(t), '42501', 'B cannot delete from ' || t || ' directly (P8)') from pg_temp.data_tables() t;
 select is(pg_temp.try_insert_copy(t), '42501', 'B cannot insert a row with A''s user_id in ' || t) from pg_temp.data_tables() t;
 select is((select count(*)::int from public.change_log_view), 0, 'B reads 0 of A''s 2 history entries (view)');
 select is((select count(*)::int from private.change_log), 0, 'B reads 0 of A''s 2 history entries (table)');
@@ -102,8 +98,8 @@ select throws_ok(
   '23503', 'insert or update on table "diary_symptom" violates foreign key constraint "diary_symptom_day_id_user_id_fkey"',
   'B cannot attach a diary symptom to A''s day');
 select throws_ok(
-  $$ update public.prescription set user_id = 'a0000000-0000-4000-8000-00000000000a' where id = '10000000-0000-4000-8000-0000000000b1' $$,
-  '23514', 'id, user_id and created_at cannot change', 'B cannot move her own row to A');
+  $$ select public.save_change('prescription', '10000000-0000-4000-8000-0000000000b1', 1, gen_random_uuid(), '{"user_id": "a0000000-0000-4000-8000-00000000000a"}') $$,
+  '22023', 'changes contains a column that cannot be set', 'B cannot move her own row to A');
 
 -- Check 6: anonymous requests get permission denied on every table and the history --
 reset role;

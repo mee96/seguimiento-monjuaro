@@ -11,6 +11,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ### Added
 - Project scaffold from `mee96/project-template`.
+- Versioned writes (decision P8): users can no longer update or delete rows directly; `save_change` and `delete_row` require the base version, report conflicts with the server row and recognise retries. Local test schema only; the app must use them.
 - Delivery 1 constraints in the local test schema (proposal revision 3, 3.2 and 3.5): an administration can only cover a planned date of its own prescription, the prescribed dose is copied by the server, a different dose needs a non-blank reason, no administration more than 5 minutes ahead, valid time zone, one active programme, no diary date in the future. Tested with a full account deletion that leaves a second user intact. Not applied to the real project.
 - Local Supabase stack for evidence only (`supabase/config.jsonc`, test migrations, pgTAP and HTTP tests) with synthetic data, and a *Database (Supabase local)* CI job. Gives partial evidence for checks 2a, 4, 5, 6, decisions P1, P2, D4 and D8 and the integrity checks of proposal v2 (what is still missing is listed in `supabase/README.md`); the schema is not approved and nothing is applied to the real project.
 

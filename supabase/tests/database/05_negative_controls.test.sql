@@ -10,8 +10,8 @@ select plan(6);
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 select pg_temp.seed_a();
-update public.diary_day set mood = 4 where id = '90000000-0000-4000-8000-0000000000a1';
-delete from public.diary_symptom where id = '92000000-0000-4000-8000-0000000000a2';
+select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 4}');
+select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
 reset role;
 
 -- 1. Without the restrictive MFA policy, a password-only session would read data.

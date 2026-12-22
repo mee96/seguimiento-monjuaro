@@ -38,11 +38,11 @@ insert into public.administration (id, prescription_id, administered_at, adminis
   values ('30000000-0000-4000-8000-0000000000a4', '10000000-0000-4000-8000-0000000000a2', '2026-11-09 09:00+01', 'Europe/Madrid', 5, 99, 'thigh', 'left');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'a prescribed dose sent by the app is replaced by the prescription''s dose');
-update public.administration set prescribed_dose_mg = 7 where id = '30000000-0000-4000-8000-0000000000a4';
+select pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"prescribed_dose_mg": 7}');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'the stored prescribed dose cannot be changed by the app');
-update public.prescription set dose_mg = 7.5 where id = '10000000-0000-4000-8000-0000000000a2';
-update public.administration set notes = 'synthetic note' where id = '30000000-0000-4000-8000-0000000000a4';
+select pg_temp.upd('prescription', '10000000-0000-4000-8000-0000000000a2', '{"dose_mg": 7.5}');
+select pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"notes": "synthetic note"}');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'the prescribed dose keeps its value at the time of the administration');
 
@@ -69,7 +69,7 @@ select lives_ok(
          now() + interval '4 minutes'),
   'an administration 4 minutes ahead is accepted (clock skew)');
 select throws_ok(
-  format($$ update public.administration set administered_at = %L where id = '30000000-0000-4000-8000-0000000000a8' $$,
+  format($$ select pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a8', jsonb_build_object('administered_at', %L::timestamptz)) $$,
          now() + interval '1 day'),
   '23514', 'administered_at cannot be more than 5 minutes in the future', 'moving an administration into the future is rejected');
 
@@ -81,7 +81,7 @@ select lives_ok(
   $$ insert into public.profile (id, time_zone) values ('00000000-0000-4000-8000-0000000000a1', 'Europe/Madrid') $$,
   'a valid time zone is accepted');
 select throws_ok(
-  $$ update public.profile set time_zone = 'Europe/Atlantis' $$,
+  $$ select pg_temp.upd('profile', '00000000-0000-4000-8000-0000000000a1', '{"time_zone": "Europe/Atlantis"}') $$,
   '23514', 'time_zone must be a valid IANA time zone', 'changing to an unknown time zone is rejected');
 
 -- B-01: one active programme per user --------------------------------------------
@@ -103,13 +103,14 @@ select lives_ok(
   format($$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a2', %L) $$,
          (now() at time zone 'Europe/Madrid')::date),
   'today is accepted');
-update public.profile set time_zone = 'Pacific/Kiritimati';
+select pg_temp.upd('profile', '00000000-0000-4000-8000-0000000000a1', '{"time_zone": "Pacific/Kiritimati"}');
 select lives_ok(
   format($$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a3', %L) $$,
          (now() at time zone 'Pacific/Kiritimati')::date),
   'today is computed in the profile''s time zone (UTC+14)');
 select throws_ok(
-  $$ update public.diary_day set local_date = local_date + 30 where id = '90000000-0000-4000-8000-0000000000a2' $$,
+  format($$ select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a2', jsonb_build_object('local_date', %L::date)) $$,
+         (now() at time zone 'Pacific/Kiritimati')::date + 30),
   '23514', 'local_date cannot be in the future', 'moving a diary day into the future is rejected');
 
 -- M-04: deleting an account with every table filled leaves the other user intact -----
@@ -119,14 +120,14 @@ delete from public.diary_day; delete from public.programme; delete from public.p
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 select pg_temp.seed_user('a1', 'a2');
-update public.diary_day set mood = 4;
-delete from public.diary_symptom where id = '92000000-0000-4000-8000-0000000000a2';
+select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 4}');
+select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
 reset role;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
 set local role authenticated;
 select pg_temp.seed_user('c1', 'c2');
-update public.diary_day set mood = 2;
-delete from public.diary_symptom where id = '92000000-0000-4000-8000-0000000000c2';
+select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000c1', '{"mood": 2}');
+select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000c2');
 reset role;
 
 create function pg_temp.count_for(tbl text, uid uuid)
