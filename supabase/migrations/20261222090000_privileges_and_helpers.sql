@@ -1,4 +1,4 @@
--- EVIDENCE MIGRATION for decisions P1 and D8 (technical proposal v2, issue #20).
+-- EVIDENCE MIGRATION for decisions P1, P2 and D8 (technical proposal v2, issue #20).
 -- Runs only on the local Supabase stack with synthetic data. It is not an approved
 -- schema and must not be applied to the real project until the Product Owner approves.
 
@@ -42,6 +42,36 @@ begin
 end;
 $$;
 revoke execute on function private.set_row_meta() from public, anon, authenticated;
+
+-- P2 (approved by the Product Owner, option A): every data table and the history
+-- require aal2 AND a TOTP verified less than 30 days ago. The newest `totp` entry
+-- in the token's `amr` claim must be a whole number of seconds between
+-- now - 30 days (inclusive) and now + 60 s (clock skew). A missing or malformed
+-- `amr`, no TOTP entry or a timestamp in the future denies access. A token refresh
+-- keeps the original timestamp (tests/api), so only a new TOTP renews access.
+-- This returns the SQL text once, so every policy uses the same expression.
+create function private.mfa_policy_check()
+returns text
+language sql
+immutable
+set search_path = ''
+as $f$
+  select $e$(
+    (select auth.jwt() ->> 'aal') = 'aal2'
+    and coalesce((
+      select max((m ->> 'timestamp')::bigint)
+             between extract(epoch from now())::bigint - 2592000
+                 and extract(epoch from now())::bigint + 60
+      from jsonb_array_elements(
+             case when jsonb_typeof((select auth.jwt()) -> 'amr') = 'array'
+                  then (select auth.jwt()) -> 'amr' else '[]'::jsonb end) as m
+      where m ->> 'method' = 'totp'
+        and jsonb_typeof(m -> 'timestamp') = 'number'
+        and (m ->> 'timestamp') ~ '^[0-9]{1,12}$'
+    ), false)
+  )$e$;
+$f$;
+revoke execute on function private.mfa_policy_check() from public, anon, authenticated;
 
 -- D8: append-only history. record_id has no foreign key, so it survives deletion
 -- of the original row. Only deleting the account removes it.
@@ -111,16 +141,19 @@ alter function private.log_change() owner to history_writer;
 revoke create on schema private from history_writer;
 revoke execute on function private.log_change() from public, anon, authenticated;
 
--- Users read their own history only, through RLS (owner + aal2), never write it.
+-- Users read their own history only, through RLS (owner + MFA policy), never write it.
 alter table private.change_log enable row level security;
 alter table private.change_log force row level security;
 revoke all on private.change_log from public, anon, authenticated;
 grant usage on schema private to authenticated;
 grant select on private.change_log to authenticated;
 
-create policy change_log_require_aal2 on private.change_log
-  as restrictive for all to authenticated
-  using ((select auth.jwt() ->> 'aal') = 'aal2');
+do $$
+begin
+  execute format('create policy change_log_require_mfa on private.change_log
+                    as restrictive for all to authenticated using %s', private.mfa_policy_check());
+end;
+$$;
 create policy change_log_owner_select on private.change_log
   for select to authenticated
   using (user_id = (select auth.uid()));
@@ -138,7 +171,7 @@ grant select on public.change_log_view to authenticated;
 
 -- Applies the standard row-level security template to one data table:
 -- RLS + FORCE, no access for anon, explicit grants for authenticated,
--- restrictive aal2 policy, owner policies, row meta and history triggers.
+-- restrictive MFA policy (aal2 + TOTP under 30 days), owner policies, row meta and history triggers.
 create function private.secure_user_table(tbl regclass, allow_delete boolean default true)
 returns void
 language plpgsql
@@ -153,9 +186,8 @@ begin
   execute format('revoke all on %s from public, anon, authenticated', t);
   execute format('grant select, insert, update%s on %s to authenticated',
                  case when allow_delete then ', delete' else '' end, t);
-  execute format($p$create policy %I on %s as restrictive for all to authenticated
-                   using ((select auth.jwt() ->> 'aal') = 'aal2')
-                   with check ((select auth.jwt() ->> 'aal') = 'aal2')$p$, n || '_require_aal2', t);
+  execute format('create policy %I on %s as restrictive for all to authenticated using %s with check %s',
+                 n || '_require_mfa', t, private.mfa_policy_check(), private.mfa_policy_check());
   execute format('create policy %I on %s for select to authenticated using (user_id = (select auth.uid()))',
                  n || '_owner_select', t);
   execute format('create policy %I on %s for insert to authenticated with check (user_id = (select auth.uid()))',
