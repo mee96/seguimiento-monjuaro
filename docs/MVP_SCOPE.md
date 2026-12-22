@@ -14,7 +14,7 @@ The dates are targets, not permission to skip tests or requirements.
 | :--- | :--- |
 | Sign-in with two TOTP factors, persistence and security | [#3](../../../issues/3), [#4](../../../issues/4), [#5](../../../issues/5) |
 | Injection log: date, time, mg, site, side and notes | [#7](../../../issues/7) |
-| Basic injection calendar (under evaluation) | [#7](../../../issues/7) |
+| Basic injection calendar, with planned and administered doses clearly separate | [#7](../../../issues/7) |
 | Daily wellbeing diary (first version, see below) | [#8](../../../issues/8) |
 | Weight and body measurements with history, one zone per record | [#9](../../../issues/9) |
 
