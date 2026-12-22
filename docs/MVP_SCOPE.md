@@ -31,7 +31,18 @@ Entries are personal observations, not diagnoses: the app never attributes a sym
 
 ## Record states
 
-Every record shows one of three states: **not recorded**, **recorded** or **pending** (started but incomplete). "As usual" or "everything normal" is its own state and never becomes a score.
+Every record shows one of three states: **not recorded**, **recorded** or **pending** (saved on the device, not yet confirmed by the server). Pending is a client-side state only: it is never stored as a value on the server, and nothing leaves the device queue until the server confirms it.
+
+Each diary section has four stored states, plus pending while it waits to sync:
+
+| State | Meaning | Applies to |
+| :--- | :--- | :--- |
+| Not recorded | Nothing entered (no row is stored) | All sections |
+| As usual | No change from what is normal for the user; no score is stored | General state and mood, appetite, energy |
+| No symptoms | "Everything normal" | Pain, bowel, digestive |
+| Recorded | A value or a symptom was entered | All sections |
+
+"As usual" and "no symptoms" are their own states. They never become a score and never count in averages.
 
 ## Out of scope for the MVP
 
