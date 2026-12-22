@@ -3,10 +3,14 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "set-env": "node --env-file-if-exists=.env scripts/set-env.mjs",
+    "prestart": "npm run set-env",
+    "prebuild": "npm run set-env",
+    "prewatch": "npm run set-env",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test",
+    "test": "node --test scripts/set-env.test.mjs && ng test",
     "lint": "ng lint"
   },
   "private": true,
