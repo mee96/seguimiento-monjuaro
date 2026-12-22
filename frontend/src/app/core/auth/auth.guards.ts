@@ -11,7 +11,7 @@ export interface AuthRoutes {
 
 export const AUTH_ROUTES = new InjectionToken<AuthRoutes>('AUTH_ROUTES', {
   providedIn: 'root',
-  factory: () => ({ signIn: '/sign-in', home: '/' }),
+  factory: () => ({ signIn: '/acceso', home: '/' }),
 });
 
 /** Lets through only a session that can read data: aal2 with a TOTP from the last 30 days. */

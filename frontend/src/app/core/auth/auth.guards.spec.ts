@@ -28,7 +28,7 @@ describe('auth guards', () => {
       TestBed.resetTestingModule();
       const { result, router } = run(requireReady, state);
       const value = await firstValueFrom(result);
-      expect(router.serializeUrl(value as UrlTree)).toBe('/sign-in');
+      expect(router.serializeUrl(value as UrlTree)).toBe('/acceso');
     }
   });
 
