@@ -1,0 +1,23 @@
+<a class="skip" [routerLink]="[]" fragment="contenido" (click)="content.focus()"
+  >Saltar al contenido</a
+>
+<nav aria-label="Navegación principal">
+  @for (item of destinations; track item.path) {
+    <a
+      [routerLink]="'/' + item.path"
+      routerLinkActive="active"
+      [routerLinkActiveOptions]="{
+        paths: 'exact',
+        queryParams: 'ignored',
+        matrixParams: 'ignored',
+        fragment: 'ignored',
+      }"
+      ariaCurrentWhenActive="page"
+      [class.register]="item.icon === 'plus'"
+      [attr.aria-label]="item.title"
+    >
+      <app-icon [name]="item.icon" /><span>{{ item.title }}</span></a
+    >
+  }
+</nav>
+<main #content id="contenido" tabindex="-1"><router-outlet (activate)="onActivate()" /></main>
