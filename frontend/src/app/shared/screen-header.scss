@@ -23,7 +23,7 @@ svg {
 }
 .waves {
   filter: blur(7px);
-  opacity: 0.62;
+  opacity: var(--wave-opacity, 0.62);
 }
 p {
   color: var(--c-texto-osc-2);
