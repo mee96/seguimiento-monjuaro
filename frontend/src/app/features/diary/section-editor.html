@@ -1,0 +1,150 @@
+<section class="dark card" aria-labelledby="editor-heading">
+  <h2 id="editor-heading" tabindex="-1">{{ section().name }}</h2>
+  @if (section().quick) {
+    <button class="secondary" [attr.aria-pressed]="!!entry().quick" (click)="request('quick')">
+      {{ section().quick === 'as_usual' ? 'Como siempre, sin puntuar' : 'Sin síntomas' }}
+    </button>
+  }
+  @for (field of section().fields; track field) {
+    @if (field === 'sleepH') {
+      <div role="group" aria-label="Horas de sueño">
+        <h3>Horas de sueño</h3>
+        <div class="sleep">
+          <button
+            class="secondary"
+            aria-label="Media hora menos"
+            [disabled]="entry().sleepH === 0"
+            (click)="change({ sleepH: sleepStep(entry().sleepH, -0.5) })"
+          >
+            −
+          </button>
+          <output>{{
+            entry().sleepH === undefined ? 'Sin registrar' : hours(entry().sleepH!)
+          }}</output>
+          <button
+            class="secondary"
+            aria-label="Media hora más"
+            [disabled]="entry().sleepH === 14"
+            (click)="change({ sleepH: sleepStep(entry().sleepH, 0.5) })"
+          >
+            +
+          </button>
+        </div>
+        @if (entry().sleepH !== undefined) {
+          <button class="secondary" (click)="change({ sleepH: undefined })">
+            Quitar horas de sueño
+          </button>
+        }
+      </div>
+    } @else {
+      <div role="group" [attr.aria-labelledby]="field">
+        <h3 [id]="field">{{ scales[field] }}, de 1 a 5</h3>
+        <div class="scale">
+          @for (value of scores; track value) {
+            <button
+              class="secondary"
+              [attr.aria-pressed]="entry()[field] === value"
+              (click)="score(field, value)"
+            >
+              {{ value }}
+            </button>
+          }
+        </div>
+      </div>
+    }
+  }
+  @if (section().id === 'appetite') {
+    <div role="group" aria-labelledby="change">
+      <h3 id="change">Cambio de apetito</h3>
+      <div class="row">
+        @for (option of options; track option) {
+          <button
+            class="secondary"
+            [attr.aria-pressed]="entry().appetiteChange === option"
+            (click)="
+              change({ appetiteChange: entry().appetiteChange === option ? undefined : option })
+            "
+          >
+            {{ changes[option] }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+  @for (key of section().symptoms; track key) {
+    @let draft = entry().symptoms?.[key];
+    <div class="symptom">
+      <button
+        class="secondary"
+        [attr.aria-pressed]="!!draft"
+        (click)="change(symptomPatch(entry(), key, draft ? undefined : {}))"
+      >
+        {{ symptoms[key] }}
+      </button>
+      @if (draft) {
+        @if (!draft.intensity) {
+          <p>Elige la intensidad.</p>
+        }
+        <div class="row" role="group" [attr.aria-label]="'Intensidad de ' + symptoms[key]">
+          @for (level of intensities; track level) {
+            <button
+              class="secondary"
+              [attr.aria-pressed]="draft.intensity === level"
+              (click)="
+                change(
+                  symptomPatch(entry(), key, {
+                    text: draft.text,
+                    intensity: draft.intensity === level ? undefined : level,
+                  })
+                )
+              "
+            >
+              {{ severity[level] }}
+            </button>
+          }
+        </div>
+        @if (key === 'other') {
+          <label
+            >Otro<input
+              #other
+              maxlength="120"
+              [value]="draft.text ?? ''"
+              [attr.aria-invalid]="!draft.text?.trim()"
+              [attr.aria-describedby]="draft.text?.trim() ? null : 'other-error'"
+              (input)="
+                change(
+                  symptomPatch(entry(), key, { intensity: draft.intensity, text: other.value })
+                )
+              "
+          /></label>
+          @if (!draft.text?.trim()) {
+            <p id="other-error">Escribe qué síntoma es.</p>
+          }
+        }
+      }
+    </div>
+  }
+  @if (section().id === 'notes') {
+    <textarea
+      #notes
+      aria-label="Notas personales"
+      rows="5"
+      maxlength="2000"
+      [value]="entry().notes ?? ''"
+      (input)="change({ notes: notes.value })"
+    ></textarea>
+  }
+  @if (entry().quick || hasValues(entry())) {
+    <button class="secondary" (click)="request('remove')">Quitar registro</button>
+  }
+  @if (confirmation(); as action) {
+    <div class="confirm">
+      <p tabindex="-1" role="alert">Se borrarán los valores de este apartado.</p>
+      <div class="row">
+        <button (click)="apply(action)">Borrar y continuar</button>
+        <button class="secondary" (click)="cancel()">Cancelar</button>
+      </div>
+    </div>
+  }
+  <button (click)="done.emit()">Hecho</button>
+</section>

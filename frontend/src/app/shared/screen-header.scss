@@ -35,3 +35,11 @@ h1:focus-visible {
   outline-color: var(--c-lima);
   box-shadow: none;
 }
+@media (width < 30rem) {
+  header {
+    padding-inline: min(4vw, var(--space-16));
+  }
+  h1 {
+    font-size: min(2.5rem, 13vw);
+  }
+}

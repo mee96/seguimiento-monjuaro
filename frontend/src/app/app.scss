@@ -32,16 +32,16 @@ nav {
   // Share each half between the active pill and its neighbouring icon.
   --icon-slot: clamp(44px, calc(25% - 38px), 90px);
   --pill-slot: calc(50% - 26px - var(--icon-slot));
-  &:has(:first-child.active) {
+  &:where(:has(:first-child.active)) {
     grid-template-columns: var(--pill-slot) var(--icon-slot) 52px 1fr 1fr;
   }
-  &:has(:nth-child(2).active) {
+  &:where(:has(:nth-child(2).active)) {
     grid-template-columns: var(--icon-slot) var(--pill-slot) 52px 1fr 1fr;
   }
-  &:has(:nth-child(4).active) {
+  &:where(:has(:nth-child(4).active)) {
     grid-template-columns: 1fr 1fr 52px var(--pill-slot) var(--icon-slot);
   }
-  &:has(:last-child.active) {
+  &:where(:has(:last-child.active)) {
     grid-template-columns: 1fr 1fr 52px var(--icon-slot) var(--pill-slot);
   }
   border-radius: var(--radius-section);
@@ -80,7 +80,6 @@ nav {
 main {
   max-width: 1040px;
   margin: auto;
-  padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
 @container (width < 28rem) {
   nav a.active {
@@ -95,24 +94,44 @@ main {
     font-size: 0.75rem;
   }
 }
-@container (width < 22rem) {
-  nav {
+@media (width < 1024px) {
+  :host {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    row-gap: var(--space-6);
-    a {
-      justify-self: center;
-    }
-    a.active {
-      grid-column: 1/-1;
-      grid-row: 2;
-    }
-    &:has(a.active) {
-      grid-template-columns: repeat(4, 1fr);
-    }
+    grid-template-rows: minmax(0, 1fr) auto;
+    block-size: 100dvh;
   }
   main {
-    padding-bottom: calc(120px + 3rem + env(safe-area-inset-bottom));
+    grid-row: 1;
+    overflow: auto;
+    margin: 0;
+  }
+  nav {
+    position: relative;
+    inset: auto;
+    grid-row: 2;
+    width: min(
+      560px,
+      100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))
+    );
+    margin: 12px auto calc(12px + env(safe-area-inset-bottom));
+  }
+  @container (width < 22rem) {
+    nav {
+      grid-template-columns: repeat(5, 1fr);
+      &:has(.active) {
+        padding-bottom: 1.75rem;
+      }
+      a.active {
+        padding: 0;
+      }
+      a.active span {
+        position: absolute;
+        inset: auto 0 var(--space-6);
+        color: var(--c-lima);
+        text-align: center;
+        font-size: 0.8125rem;
+      }
+    }
   }
 }
 @media (min-width: 1024px) {
@@ -144,7 +163,6 @@ main {
       padding: var(--space-12) var(--space-16);
     }
     .register {
-      order: -1;
       background: var(--c-lima);
       color: var(--c-noche);
       justify-content: center;
@@ -155,8 +173,5 @@ main {
       outline: 2px solid var(--c-lima);
       outline-offset: 3px;
     }
-  }
-  main {
-    padding-bottom: 0;
   }
 }

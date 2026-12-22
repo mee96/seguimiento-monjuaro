@@ -43,7 +43,10 @@ const labels = {
     .empty {
       background: transparent;
       color: inherit;
-      border: 1.5px dashed var(--c-lavanda);
+      border: var(--status-border, 1.5px dashed var(--c-lavanda));
+    }
+    span:not(.pending, .conflict) {
+      padding: var(--status-padding, var(--space-6) var(--space-12));
     }
     .recorded {
       background: var(--c-lima);
