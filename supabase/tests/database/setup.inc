@@ -161,3 +161,29 @@ $$;
 
 -- Default privileges revoke EXECUTE from PUBLIC, so the helpers are granted explicitly.
 grant execute on all functions in schema pg_temp to authenticated, anon;
+
+-- P8: users change rows only through public.save_change and public.delete_row.
+-- These helpers read the caller's current version and pass it as the base version,
+-- like an up-to-date app would. They return the function's status.
+create function pg_temp.upd(tbl text, row_id uuid, changes jsonb)
+returns text
+language plpgsql
+as $$
+declare v int;
+begin
+  execute format('select version from public.%I where id = $1', tbl) into v using row_id;
+  return public.save_change(tbl, row_id, coalesce(v, 1), gen_random_uuid(), changes) ->> 'status';
+end;
+$$;
+
+create function pg_temp.del(tbl text, row_id uuid)
+returns text
+language plpgsql
+as $$
+declare v int;
+begin
+  execute format('select version from public.%I where id = $1', tbl) into v using row_id;
+  return public.delete_row(tbl, row_id, coalesce(v, 1), gen_random_uuid()) ->> 'status';
+end;
+$$;
+grant execute on function pg_temp.upd(text, uuid, jsonb), pg_temp.del(text, uuid) to authenticated, anon;

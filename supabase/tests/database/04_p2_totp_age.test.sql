@@ -1,6 +1,7 @@
 -- P2, option A (approved by the Product Owner): the permanent policy on the 13 tables
 -- and the history requires aal2 AND a TOTP verified at most 30 days ago.
--- Every scenario runs the whole matrix (read, update, delete, insert) on every table.
+-- Every scenario runs read and insert on every table, and the P8 write functions
+-- (the only way to update or delete since P8).
 -- That a token refresh keeps the original TOTP timestamp, so only a new TOTP renews
 -- access, is tested against the real local Auth server in supabase/tests/api/.
 begin;
@@ -12,8 +13,8 @@ select plan(51);
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 select pg_temp.seed_a();
-update public.diary_day set mood = 4 where id = '90000000-0000-4000-8000-0000000000a1';
-delete from public.diary_symptom where id = '92000000-0000-4000-8000-0000000000a2';
+select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 4}');
+select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
 reset role;
 select pg_temp.snapshot_a();
 
@@ -42,8 +43,10 @@ as $$
 begin
   set local role authenticated;
   return next is(pg_temp.mismatches('select', '0'), '{}', label || ': reads 0 rows in all 13 tables');
-  return next is(pg_temp.mismatches('update', '0'), '{}', label || ': updates 0 rows in all 13 tables');
-  return next is(pg_temp.mismatches('delete', '0'), '{}', label || ': deletes nothing in all 13 tables');
+  return next is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 1}'), 'not_found',
+                 label || ': save_change finds no row');
+  return next is(pg_temp.del('diary_day', '90000000-0000-4000-8000-0000000000a1'), 'gone',
+                 label || ': delete_row finds no row');
   return next is(pg_temp.mismatches('insert', '42501'), '{}', label || ': every insert rejected by RLS');
   return next is(pg_temp.try_select('public.change_log_view'), '0', label || ': reads 0 history entries');
   reset role;

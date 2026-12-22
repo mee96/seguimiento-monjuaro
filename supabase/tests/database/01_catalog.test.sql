@@ -6,7 +6,7 @@
 begin;
 \ir setup.inc
 
-select plan(21);
+select plan(25);
 
 -- Relations of every kind in the schemas we own (tables, partitioned tables, views,
 -- materialized views, foreign tables), and the privileges a role can hold on them.
@@ -40,16 +40,16 @@ select set_eq(
   $$ select name || ':' || p from rel, priv where has_table_privilege('authenticated', rel.oid, p) $$,
   $$ select t || ':' || p
      from unnest(array['public.profile', 'public.programme', 'public.device', 'public.measurement_zone']) t,
-          unnest(array['SELECT', 'INSERT', 'UPDATE']) p
+          unnest(array['SELECT', 'INSERT']) p
      union all
      select t || ':' || p
      from unnest(array['public.prescription', 'public.planned_dose', 'public.administration', 'public.body_reading',
                        'public.measurement_session', 'public.measurement_value', 'public.diary_day',
                        'public.diary_section', 'public.diary_symptom']) t,
-          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+          unnest(array['SELECT', 'INSERT']) p
      union all
      select unnest(array['private.change_log:SELECT', 'public.change_log_view:SELECT']) $$,
-  'authenticated holds exactly the allowed privileges: no TRUNCATE, REFERENCES or TRIGGER, no DELETE on archived tables, history read-only');
+  'authenticated holds exactly the allowed privileges: select and insert only (updates and deletes go through P8 functions), history read-only');
 select is_empty(
   $$ select name || ':' || p from rel, priv where has_table_privilege('history_writer', rel.oid, p)
      and name || ':' || p <> 'private.change_log:INSERT' $$,
@@ -67,11 +67,12 @@ select ok(not has_schema_privilege('anon', 'private', 'USAGE'), 'anon has no USA
 select ok(not has_schema_privilege('authenticated', 'private', 'CREATE')
           and not has_schema_privilege('authenticated', 'public', 'CREATE'),
   'authenticated cannot create objects in public or private');
-select is_empty(
+select set_eq(
   $$ select p.oid::regprocedure::text || ':' || r
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
      where n.nspname in ('public', 'private') and has_function_privilege(r, p.oid, 'EXECUTE') $$,
-  'no function in public or private is executable by anon or authenticated (PUBLIC included)');
+  array['save_change(text,uuid,integer,uuid,jsonb):authenticated', 'delete_row(text,uuid,integer,uuid):authenticated'],
+  'only save_change and delete_row are executable, by authenticated only; nothing by anon or PUBLIC');
 
 -- Default privileges for new objects, checked on real objects -------------------
 create table public.zz_probe_table (id int);
@@ -126,6 +127,24 @@ select ok(not has_schema_privilege('history_writer', 'private', 'CREATE'),
 select is_empty(
   $$ select c.oid::regclass::text from pg_class c where c.relowner = 'history_writer'::regrole $$,
   'history_writer owns no table, view or sequence');
+
+select ok(
+  (select not rolcanlogin and not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb
+   from pg_roles where rolname = 'sync_writer'),
+  'sync_writer cannot log in, is not superuser and does not bypass RLS');
+select set_eq(
+  $$ select r.rolname::text from pg_auth_members m join pg_roles r on r.oid = m.roleid where m.member = 'sync_writer'::regrole $$,
+  array['authenticated'],
+  'sync_writer is a member of authenticated only, so the same RLS policies apply to it');
+select ok(
+  (select bool_and(prosecdef and proconfig @> array['search_path=""'] and proowner = 'sync_writer'::regrole)
+   from pg_proc where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
+                              'public.delete_row(text,uuid,integer,uuid)'::regprocedure)),
+  'save_change and delete_row: security definer, empty search_path, owned by sync_writer');
+select is_empty(
+  $$ select name || ':' || p from rel, priv where has_table_privilege('sync_writer', rel.oid, p)
+     and p not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') $$,
+  'sync_writer holds no TRUNCATE, REFERENCES or TRIGGER');
 
 select * from finish();
 rollback;

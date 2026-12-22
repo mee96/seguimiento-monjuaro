@@ -1,5 +1,5 @@
 // End-to-end tests against the LOCAL Supabase stack (Auth + Data API).
-// Evidence for checks 2a, 5, 6 over HTTP (2a and 5 on diary_day with a positive control; 6 on all 13 tables and the history) and for decision P2 (option A):
+// Evidence for checks 2a, 5, 6 and decision P8 over HTTP (2a and 5 on diary_day with a positive control; 6 on all 13 tables and the history) and for decision P2 (option A):
 // how the real Auth server sets the TOTP timestamp in the `amr` claim.
 // Synthetic users only; nothing here can reach the real project.
 //
@@ -140,16 +140,38 @@ test('another user with aal2 cannot read or change the first user\'s rows (check
   Object.assign(b, await enrolAndVerify(b.aal1));
   const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: b.aal2 });
   assert.deepEqual(read.json, []);
+  // P8: direct updates and deletes are not allowed for anyone.
   const upd = await call(`/rest/v1/diary_day?id=eq.${dayA}`, {
     method: 'PATCH', token: b.aal2, headers: { prefer: 'return=representation' }, body: { mood: 1 },
   });
-  assert.deepEqual(upd.json, []);
+  assert.ok([401, 403].includes(upd.status), `direct PATCH: expected 401/403, got ${upd.status}`);
   const del = await call(`/rest/v1/diary_day?id=eq.${dayA}`, {
     method: 'DELETE', token: b.aal2, headers: { prefer: 'return=representation' },
   });
-  assert.deepEqual(del.json, []);
+  assert.ok([401, 403].includes(del.status), `direct DELETE: expected 401/403, got ${del.status}`);
+  const rpc = await call('/rest/v1/rpc/save_change', {
+    method: 'POST', token: b.aal2,
+    body: { table_name: 'diary_day', id: dayA, base_version: 1, op_id: randomUUID(), changes: { mood: 1 } },
+  });
+  assert.equal(rpc.status, 200, JSON.stringify(rpc.json));
+  assert.equal(rpc.json.status, 'not_found');
   const stillThere = await call('/rest/v1/diary_day?select=mood', { token: a.aal2 });
   assert.deepEqual(stillThere.json, [{ mood: 3 }]);
+});
+
+test('P8 over HTTP: the owner saves with the base version, a stale version is a conflict', async () => {
+  const save = (base, mood) => call('/rest/v1/rpc/save_change', {
+    method: 'POST', token: a.aal2,
+    body: { table_name: 'diary_day', id: dayA, base_version: base, op_id: randomUUID(), changes: { mood } },
+  });
+  const first = await save(1, 4);
+  assert.equal(first.json.status, 'saved', JSON.stringify(first.json));
+  assert.equal(first.json.row.version, 2);
+  const stale = await save(1, 2);
+  assert.equal(stale.json.status, 'conflict');
+  assert.equal(stale.json.row.mood, 4);
+  const direct = await call(`/rest/v1/diary_day?id=eq.${dayA}`, { method: 'PATCH', token: a.aal2, body: { mood: 1 } });
+  assert.ok([401, 403].includes(direct.status), `owner direct PATCH: expected 401/403, got ${direct.status}`);
 });
 
 test('anonymous requests are denied on data tables and history (check 6)', async () => {
