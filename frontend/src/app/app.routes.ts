@@ -13,7 +13,10 @@ export const routes: Routes = [
   ...destinations.map(({ path, title }) => ({
     path,
     title,
-    loadComponent: () => import('./features/placeholder').then((m) => m.Placeholder),
+    loadComponent: () =>
+      path === 'diario'
+        ? import('./features/diary/diary-page').then((m) => m.DiaryPage)
+        : import('./features/placeholder').then((m) => m.Placeholder),
   })),
   {
     path: 'estilos',

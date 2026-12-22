@@ -1,7 +1,6 @@
 # frontend/
 
-Angular 22 standalone app. The five lazy routes in `src/app/app.routes.ts` share
-a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The other four destinations share a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
 on phones and tablets and a side rail from 1024 px. No data is stored or sent.
 PWA support is planned in #6.
 

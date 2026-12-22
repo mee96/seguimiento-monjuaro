@@ -25,13 +25,18 @@ describe('Navigation', () => {
     const app = await render(url);
     expect(document.title).toBe(title);
     expect(app.querySelector('h1')?.textContent).toBe(title);
-    expect(app.querySelector('main .card')?.textContent).toBe('Pantalla en preparación.');
+    if (url === '/diario') expect(app.querySelectorAll('app-section-tile')).toHaveLength(7);
+    else expect(app.querySelector('main .card')?.textContent).toBe('Pantalla en preparación.');
     const active = app.querySelectorAll('nav a[aria-current="page"]');
     expect(active).toHaveLength(1);
     expect(active[0].getAttribute('href')).toBe(url);
     expect(
       Array.from(app.querySelectorAll('nav a'), (link) => link.getAttribute('aria-label')),
-    ).toEqual(pages.map((page) => page[1]));
+    ).toEqual(
+      window.matchMedia('(min-width: 1024px)').matches
+        ? ['Registrar', 'Inicio', 'Diario', 'Cuerpo', 'Tratamiento']
+        : pages.map((page) => page[1]),
+    );
   });
   it('redirects unknown addresses to Inicio', async () => {
     const app = await render('/desconocida');

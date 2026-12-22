@@ -22,6 +22,7 @@
   --space-28: 1.75rem;
   --c-check: #33285e;
   --radius-control: 1rem;
+  --radius-tile: 1.25rem;
   --radius-card: 1.5rem;
   --radius-section: 1.75rem;
   --radius-header: 2.25rem;
@@ -131,7 +132,7 @@ button:disabled {
   }
 }
 @media (width < 1024px) {
-  main button {
+  main :is(button, input, textarea, h2) {
     scroll-margin-bottom: calc(108px + env(safe-area-inset-bottom));
   }
 }

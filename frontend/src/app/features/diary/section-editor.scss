@@ -1,0 +1,64 @@
+.card,
+.symptom,
+.confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+.card {
+  border-radius: var(--radius-section);
+}
+h2 {
+  font-size: min(1.625rem, 11vw);
+}
+h3 {
+  margin-bottom: var(--space-8);
+}
+.scale,
+.sleep {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-6);
+}
+.sleep {
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: center;
+  margin-bottom: var(--space-8);
+}
+.scale button,
+.sleep button {
+  padding-inline: 0;
+  min-width: 0;
+}
+.sleep button {
+  min-width: 44px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.row button {
+  flex: auto;
+}
+button[aria-pressed='true'] {
+  background: var(--c-lima);
+  color: var(--c-noche);
+  border-color: transparent;
+}
+input,
+textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--c-noche);
+  background: var(--c-superficie);
+  padding: var(--space-10);
+  border: 0;
+  border-radius: var(--radius-control);
+  resize: vertical;
+}
+p {
+  color: var(--c-lima);
+}
