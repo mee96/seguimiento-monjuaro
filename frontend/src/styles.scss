@@ -1,0 +1,13 @@
+:root {
+  --purple: #6F4BF2;
+  --dark-purple: #241C40;
+  --lavender: #A38DF2;
+  --lime: #CDF27E;
+  font-family: system-ui, sans-serif;
+  color: var(--dark-purple);
+  background: color-mix(in srgb, var(--lavender) 8%, white);
+}
+
+body {
+  margin: 0;
+}
