@@ -9,15 +9,15 @@ select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 
 insert into public.prescription (id, medication, dose_mg, interval_days, starts_on)
-  values ('10000000-0000-4000-8000-0000000000a1', 'Synthetic medication', 2.5, 7, '2027-01-01');
+  values ('10000000-0000-4000-8000-0000000000a1', 'Synthetic medication', 2.5, 7, '2026-11-01');
 insert into public.planned_dose (id, prescription_id, planned_on, source) values
-  ('20000000-0000-4000-8000-0000000000a1', '10000000-0000-4000-8000-0000000000a1', '2027-01-01', 'generated'),
-  ('20000000-0000-4000-8000-0000000000a2', '10000000-0000-4000-8000-0000000000a1', '2027-01-08', 'generated');
+  ('20000000-0000-4000-8000-0000000000a1', '10000000-0000-4000-8000-0000000000a1', '2026-11-01', 'generated'),
+  ('20000000-0000-4000-8000-0000000000a2', '10000000-0000-4000-8000-0000000000a1', '2026-11-08', 'generated');
 
 -- Retrying the same insert creates one row (client-generated id).
-insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-8000-0000000000a1', '2027-01-02', 3)
+insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-8000-0000000000a1', '2026-11-02', 3)
   on conflict (id) do nothing;
-insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-8000-0000000000a1', '2027-01-02', 3)
+insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-8000-0000000000a1', '2026-11-02', 3)
   on conflict (id) do nothing;
 select is((select count(*)::int from public.diary_day), 1, 'a retried insert creates one row');
 select is((select version from public.diary_day), 1, 'a new row starts at version 1');
@@ -37,20 +37,20 @@ select throws_ok(
 -- D7: a late administration does not move or remove planned dates.
 insert into public.administration (id, prescription_id, planned_dose_id, administered_at, administered_tz, dose_mg, prescribed_dose_mg, site, side)
   values ('30000000-0000-4000-8000-0000000000a1', '10000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-0000000000a1',
-          '2027-01-03 20:00+01', 'Europe/Madrid', 2.5, 2.5, 'thigh', 'right');
+          '2026-11-03 20:00+01', 'Europe/Madrid', 2.5, 2.5, 'thigh', 'right');
 select is(
   (select array_agg(planned_on order by planned_on)::text from public.planned_dose),
-  '{2027-01-01,2027-01-08}', 'planned dates stay as planned after a late administration');
+  '{2026-11-01,2026-11-08}', 'planned dates stay as planned after a late administration');
 select is((select max(version) from public.planned_dose), 1, 'planned dates were not modified');
 select throws_ok(
   $$ insert into public.administration (id, prescription_id, planned_dose_id, administered_at, administered_tz, dose_mg, prescribed_dose_mg, site, side)
      values ('30000000-0000-4000-8000-0000000000a2', '10000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-0000000000a1',
-             '2027-01-04 20:00+01', 'Europe/Madrid', 2.5, 2.5, 'arm', 'left') $$,
+             '2026-11-04 20:00+01', 'Europe/Madrid', 2.5, 2.5, 'arm', 'left') $$,
   '23505', null, 'one administration per planned date');
 select throws_ok(
   $$ insert into public.administration (id, prescription_id, administered_at, administered_tz, dose_mg, prescribed_dose_mg, site, side)
      values ('30000000-0000-4000-8000-0000000000a3', '10000000-0000-4000-8000-0000000000a1',
-             '2027-01-10 20:00+01', 'Europe/Madrid', 5, 2.5, 'arm', 'left') $$,
+             '2026-11-10 20:00+01', 'Europe/Madrid', 5, 2.5, 'arm', 'left') $$,
   '23514', null, 'a dose different from the prescribed one needs a note');
 
 -- No cascade between data tables: a prescription in use cannot be deleted.
@@ -80,10 +80,10 @@ select throws_ok(
   $$ delete from private.change_log $$,
   '42501', null, 'a user cannot delete history');
 
--- Diary dates are calendar dates: the 28 March 2027 clock change does not move them.
-insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a3', '2027-03-28');
+-- Diary dates are calendar dates: the 25 October 2026 clock change does not move them.
+insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a3', '2026-10-25');
 select is((select local_date::text from public.diary_day where id = '90000000-0000-4000-8000-0000000000a3'),
-  '2027-03-28', 'a diary date on the clock-change day is stored as entered');
+  '2026-10-25', 'a diary date on the clock-change day is stored as entered');
 
 -- Deleting the account completes and leaves no data or history behind.
 reset role;

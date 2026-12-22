@@ -119,7 +119,7 @@ test('after TOTP the session is aal2 and the owner can write and read', async ()
   Object.assign(a, await enrolAndVerify(a.aal1));
   assert.equal(claims(a.aal2).aal, 'aal2');
   assert.ok(totpTimestamp(a.aal2), 'the token carries a totp entry in amr');
-  const write = await insertDay(a.aal2, dayA, '2027-01-02');
+  const write = await insertDay(a.aal2, dayA, '2026-11-02');
   assert.equal(write.status, 201, JSON.stringify(write.json));
   const read = await call('/rest/v1/diary_day?select=id', { token: a.aal2 });
   assert.deepEqual(read.json, [{ id: dayA }]);
@@ -132,7 +132,7 @@ test('a password-only session (aal1) reads nothing and cannot write, although th
   const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal1 });
   assert.equal(read.status, 200);
   assert.deepEqual(read.json, []);
-  const write = await insertDay(a.aal1, randomUUID(), '2027-01-03');
+  const write = await insertDay(a.aal1, randomUUID(), '2026-11-03');
   assert.ok([401, 403].includes(write.status), `expected 401/403, got ${write.status}`);
 });
 
