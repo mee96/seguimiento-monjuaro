@@ -1,0 +1,2 @@
+-- Synthetic data only. Real personal or medical data never goes in this repository.
+-- The security tests create their own synthetic users; nothing is seeded yet.

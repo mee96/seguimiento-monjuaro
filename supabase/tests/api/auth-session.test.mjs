@@ -1,0 +1,189 @@
+// End-to-end tests against the LOCAL Supabase stack (Auth + Data API).
+// Evidence for checks 2a, 5, 6 over HTTP (2a and 5 on diary_day with a positive control; 6 on all 13 tables and the history) and for decision P2 (option A):
+// how the real Auth server sets the TOTP timestamp in the `amr` claim.
+// Synthetic users only; nothing here can reach the real project.
+//
+// Run: SUPABASE_URL=... SUPABASE_ANON_KEY=... node --test supabase/tests/api/*.test.mjs
+// (CI reads both values from `supabase status -o env`; no key is stored in the repo.)
+
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, randomUUID } from 'node:crypto';
+
+const URL_BASE = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+
+if (!URL_BASE || !ANON_KEY) {
+  throw new Error('Set SUPABASE_URL and SUPABASE_ANON_KEY from `supabase status -o env`.');
+}
+const host = new URL(URL_BASE).hostname;
+if (host !== '127.0.0.1' && host !== 'localhost') {
+  throw new Error(`Refusing to run against ${host}: these tests only run on the local stack.`);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// RFC 6238 TOTP (SHA-1, 6 digits, 30 s), so no extra library is needed.
+function base32Decode(input) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of input.replace(/=+$/, '').toUpperCase()) {
+    const v = alphabet.indexOf(ch);
+    if (v < 0) throw new Error('invalid base32');
+    bits += v.toString(2).padStart(5, '0');
+  }
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(bytes);
+}
+function totp(secret, at = Date.now()) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  const h = createHmac('sha1', base32Decode(secret)).update(counter).digest();
+  const o = h[h.length - 1] & 0x0f;
+  const n = ((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString();
+  return n.padStart(6, '0');
+}
+
+function claims(jwt) {
+  return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+}
+function totpTimestamp(jwt) {
+  const entry = (claims(jwt).amr ?? []).find((m) => m.method === 'totp');
+  return entry ? entry.timestamp : null;
+}
+
+async function call(path, { method = 'GET', token, body, headers = {} } = {}) {
+  const res = await fetch(`${URL_BASE}${path}`, {
+    method,
+    headers: {
+      apikey: ANON_KEY,
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+  return { status: res.status, json };
+}
+
+async function signUpAndSignIn() {
+  const email = `synthetic-${randomUUID()}@example.test`;
+  const password = `Synthetic-${randomUUID()}`;
+  const signup = await call('/auth/v1/signup', { method: 'POST', body: { email, password } });
+  assert.equal(signup.status, 200, `local sign-up failed: ${JSON.stringify(signup.json)}`);
+  const login = await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
+  assert.equal(login.status, 200);
+  return { userId: login.json.user.id, aal1: login.json.access_token, refresh: login.json.refresh_token };
+}
+
+async function enrolAndVerify(aal1Token) {
+  const enrol = await call('/auth/v1/factors', {
+    method: 'POST', token: aal1Token, body: { factor_type: 'totp', friendly_name: `synthetic-${randomUUID()}` },
+  });
+  assert.equal(enrol.status, 200, `enrol failed: ${JSON.stringify(enrol.json)}`);
+  const factorId = enrol.json.id;
+  const secret = enrol.json.totp.secret;
+  const session = await verify(aal1Token, factorId, secret);
+  return { factorId, secret, ...session };
+}
+
+async function verify(token, factorId, secret) {
+  const challenge = await call(`/auth/v1/factors/${factorId}/challenge`, { method: 'POST', token, body: {} });
+  assert.equal(challenge.status, 200, `challenge failed: ${JSON.stringify(challenge.json)}`);
+  const res = await call(`/auth/v1/factors/${factorId}/verify`, {
+    method: 'POST', token, body: { challenge_id: challenge.json.id, code: totp(secret) },
+  });
+  assert.equal(res.status, 200, `verify failed: ${JSON.stringify(res.json)}`);
+  return { aal2: res.json.access_token, refresh: res.json.refresh_token };
+}
+
+const insertDay = (token, id, date) =>
+  call('/rest/v1/diary_day', {
+    method: 'POST', token, headers: { prefer: 'return=minimal' }, body: { id, local_date: date, mood: 3 },
+  });
+
+let a;
+let b;
+const dayA = randomUUID();
+
+before(async () => {
+  a = await signUpAndSignIn();
+  b = await signUpAndSignIn();
+});
+
+test('after TOTP the session is aal2 and the owner can write and read', async () => {
+  Object.assign(a, await enrolAndVerify(a.aal1));
+  assert.equal(claims(a.aal2).aal, 'aal2');
+  assert.ok(totpTimestamp(a.aal2), 'the token carries a totp entry in amr');
+  const write = await insertDay(a.aal2, dayA, '2027-01-02');
+  assert.equal(write.status, 201, JSON.stringify(write.json));
+  const read = await call('/rest/v1/diary_day?select=id', { token: a.aal2 });
+  assert.deepEqual(read.json, [{ id: dayA }]);
+});
+
+test('a password-only session (aal1) reads nothing and cannot write, although the row exists (check 2a)', async () => {
+  // Positive control: the row exists and its owner reads it with aal2.
+  const own = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal2 });
+  assert.deepEqual(own.json, [{ id: dayA }]);
+  const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal1 });
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.json, []);
+  const write = await insertDay(a.aal1, randomUUID(), '2027-01-03');
+  assert.ok([401, 403].includes(write.status), `expected 401/403, got ${write.status}`);
+});
+
+test('another user with aal2 cannot read or change the first user\'s rows (check 5)', async () => {
+  Object.assign(b, await enrolAndVerify(b.aal1));
+  const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: b.aal2 });
+  assert.deepEqual(read.json, []);
+  const upd = await call(`/rest/v1/diary_day?id=eq.${dayA}`, {
+    method: 'PATCH', token: b.aal2, headers: { prefer: 'return=representation' }, body: { mood: 1 },
+  });
+  assert.deepEqual(upd.json, []);
+  const del = await call(`/rest/v1/diary_day?id=eq.${dayA}`, {
+    method: 'DELETE', token: b.aal2, headers: { prefer: 'return=representation' },
+  });
+  assert.deepEqual(del.json, []);
+  const stillThere = await call('/rest/v1/diary_day?select=mood', { token: a.aal2 });
+  assert.deepEqual(stillThere.json, [{ mood: 3 }]);
+});
+
+test('anonymous requests are denied on data tables and history (check 6)', async () => {
+  const tables = [
+    'profile', 'programme', 'prescription', 'planned_dose', 'administration', 'device', 'body_reading',
+    'measurement_zone', 'measurement_session', 'measurement_value', 'diary_day', 'diary_section',
+    'diary_symptom', 'change_log_view',
+  ];
+  for (const table of tables) {
+    const res = await call(`/rest/v1/${table}?select=*`);
+    assert.ok([401, 403].includes(res.status), `${table}: expected 401/403, got ${res.status}`);
+  }
+});
+
+test('P2 evidence: a token refresh keeps the original TOTP timestamp', async () => {
+  const before = totpTimestamp(a.aal2);
+  await sleep(2000);
+  const res = await call('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: a.refresh } });
+  assert.equal(res.status, 200);
+  a.aal2 = res.json.access_token;
+  a.refresh = res.json.refresh_token;
+  assert.equal(claims(a.aal2).aal, 'aal2', 'a refreshed session stays aal2');
+  assert.equal(totpTimestamp(a.aal2), before, 'refresh does not renew the TOTP timestamp');
+  console.log(`evidence: totp timestamp before refresh=${before}, after refresh=${totpTimestamp(a.aal2)}`);
+});
+
+test('P2 evidence: verifying TOTP again updates the timestamp', async () => {
+  const before = totpTimestamp(a.aal2);
+  // Wait for the next 30-second TOTP window so the new code is different.
+  const msToNextWindow = 30_000 - (Date.now() % 30_000) + 1_000;
+  await sleep(msToNextWindow);
+  const session = await verify(a.aal2, a.factorId, a.secret);
+  a.aal2 = session.aal2;
+  const after = totpTimestamp(a.aal2);
+  assert.ok(after > before, `expected a newer TOTP timestamp, got ${before} -> ${after}`);
+  console.log(`evidence: totp timestamp before re-verify=${before}, after=${after}`);
+});

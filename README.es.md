@@ -43,9 +43,9 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 | Área | Estado |
 | :--- | :--- |
 | Estructura del repositorio, labels, milestones | ✅ Hecho |
-| CI | ⚠️ Solo estructural: los pasos de compilación y pruebas se omiten hasta que existan `frontend/package.json` y `jobs/requirements.txt` |
+| CI | ⚠️ Frontend y jobs: solo estructural, sus pasos de compilación y pruebas se omiten hasta que existan `frontend/package.json` y `jobs/requirements.txt`. Base de datos: ejecuta las pruebas de Supabase local |
 | Privacy guard (archivos + secretos) | 🔍 En revisión ([#14](../../pull/14)) |
-| Base de datos, RLS y políticas `aal2` | 📋 Planificado ([#3](../../issues/3)) |
+| Base de datos, RLS y políticas `aal2` | 🧪 Evidencia solo en un entorno local: migraciones y pruebas de ensayo en `supabase/` con datos sintéticos. Esquema sin aprobar; nada aplicado al proyecto real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
 | Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
 | Funcionalidades (inyecciones, diario, cuerpo, fotos) | 📋 Planificado ([#7](../../issues/7)–[#10](../../issues/10)) |
