@@ -44,10 +44,10 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
 | CI | ✅ Frontend: lint, compilació i proves. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
-| Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable i pantalles provisionals. Encara sense PWA, accés, pantalles reals ni dades desades ([#6](../../issues/6)) |
+| Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable, pantalles d'accés i la pantalla del diari amb dades d'exemple. Les altres pantalles són provisionals. Encara sense PWA ni dades desades ([#6](../../issues/6)) |
 | Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | 🧪 Evidència només en un entorn local: migracions i proves d'assaig a `supabase/` amb dades sintètiques. Esquema sense aprovar; res aplicat al projecte real ([#3](../../issues/3), [#5](../../issues/5)) |
-| Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
+| Accés amb dos factors TOTP | 🧪 Lògica de sessió, pantalles d'accés i rutes protegides, provades només amb dades sintètiques. Sense provar contra el projecte real. Encara sense bloqueig local ni gestió de codis ([#4](../../issues/4)) |
 | Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
 | Funcionalitats del MVP en dos lliuraments (1 i 20 de gener) | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
@@ -117,7 +117,7 @@ cp .env.example .env    # Omple els dos valors públics
 npm start
 ```
 
-> Obre `http://localhost:4200` ✨ Sense `frontend/.env` l'app no arrenca. Els valors encara no es fan servir per connectar amb Supabase.
+> Obre `http://localhost:4200` ✨ Sense `frontend/.env` l'app no arrenca. La pantalla d'accés es connecta al projecte que hi posis: fes-ne servir un de local o de proves, sense dades reals.
 
 ### Supabase
 
