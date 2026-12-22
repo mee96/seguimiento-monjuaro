@@ -39,8 +39,8 @@ The language badges at the top use relative links, so they work in any repo.
 | 4 | Technology Stack | Table *Layer · Technology* |
 | 5 | Project Structure | Folder tree, only the meaningful levels |
 | 6 | Main Endpoints | Grouped by resource; the full reference is in `/docs` |
-| 7 | Run Locally | Backend and frontend commands |
-| 8 | Environment Variables | Names only, never values; mirrors `backend/.env.example` |
+| 7 | Run Locally | Commands for each part (frontend, backend or database, jobs) |
+| 8 | Environment Variables | Names only, never values; mirrors the `.env.example` files |
 | 9 | Workflow | Gitflow, Conventional Commits, planning, CI |
 | — | Footer | One personal line on why I built it, author, Portfolio · LinkedIn · GitHub badges, footer wave |
 
@@ -86,7 +86,9 @@ The language badges at the top use relative links, so they work in any repo.
 
 ---
 
-## 4. What's in this template
+## 4. What's in this repository
+
+Started from the template and adapted to Angular + Supabase + Cloudflare (#1).
 
 ```
 .github/
@@ -94,12 +96,15 @@ The language badges at the top use relative links, so they work in any repo.
 ├── pull_request_template.md
 ├── labels.yml           shared label set (type · area · priority · status)
 └── workflows/
-    ├── ci.yml           builds frontend/ and checks backend/ (each job skips until its folder is set up)
-    └── sync-labels.yml  applies labels.yml to the repo
-backend/.env.example
-frontend/
-docs/screenshots/
-docs/README_GUIDE.md     this file
+    ├── ci.yml             lints, builds and tests frontend/ · local Supabase tests · checks jobs/ (skipped, with a notice, until it is set up)
+    ├── privacy-guard.yml  file guard + gitleaks on every push and PR
+    └── sync-labels.yml    applies labels.yml to the repo
+frontend/                Angular app, static base for now (.env.example, README.md)
+supabase/                config.jsonc · test migrations · seed.sql · tests/ (README.md)
+jobs/                    Python jobs, planned (.env.example, README.md)
+scripts/                 privacy-guard.sh · test-privacy-guard.sh
+docs/                    README_GUIDE.md · MVP_SCOPE.md · PRIVACY_GUARD.md · screenshots/
+.gitleaks.toml
 README.md · README.es.md · README.ca.md
 CHANGELOG.md · .gitignore · .editorconfig
 ```
