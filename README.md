@@ -11,7 +11,7 @@
 <br/><br/>
 
 ![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Ireland-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
 ![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** is a personal, private PWA to log a five-month treatment with Mounjaro (tirzepatide) together with daily wellbeing, body measurements, gym-scale readings and progress photos. It is a **tracking tool only**: it never recommends doses, changes schedules or replaces medical advice.
 
-Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and private Storage in Frankfurt), with every table protected by **Row Level Security** and a second-factor (`aal2`) policy, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
+Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and private Storage in Ireland), with every table protected by **Row Level Security** and a second-factor (`aal2`) policy, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
 
 <br/>
 
@@ -43,12 +43,13 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 | Area | State |
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
-| CI | ⚠️ Frontend and jobs: structural only, their build and test steps skip until `frontend/package.json` and `jobs/requirements.txt` exist. Database: runs the local Supabase tests |
-| Privacy guard (files + secrets) | 🔍 In review ([#14](../../pull/14)) |
+| CI | ✅ Frontend: lint, build and tests. Database: local Supabase tests. ⚠️ Jobs: structural only, their steps skip until `jobs/requirements.txt` exists |
+| Frontend base | 🧪 Angular app with one static *Today* screen and fictional text. No PWA, sign-in, navigation or saved data yet ([#6](../../issues/6)) |
+| Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | 🧪 Evidence on a local stack only: test migrations and tests in `supabase/` with synthetic data. Schema not approved; nothing applied to the real project ([#3](../../issues/3), [#5](../../issues/5)) |
 | Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
 | Security gate | 📋 Planned ([#5](../../issues/5)) |
-| App features (injections, diary, body, photos) | 📋 Planned ([#7](../../issues/7)–[#10](../../issues/10)) |
+| MVP features in two deliveries (1 and 20 January) | 📋 Planned ([scope](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 
@@ -56,7 +57,7 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Key Features
 
-> 🚧 **In development.** Nothing below is implemented yet: it is the plan for `v0.1 · Day 1`. See *Status* above.
+> 🚧 **In development.** Nothing below is implemented yet: it is the plan for the MVP ([scope](docs/MVP_SCOPE.md)). See *Status* above.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Injection log:** real and planned date and time, dose, site and side, with calendar and history.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Daily wellbeing diary:** eight collapsible sections, partial days, autosave and offline queue.
@@ -81,7 +82,7 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 | Layer | Technology |
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Database** | Supabase Postgres (Frankfurt) · RLS · restrictive `aal2` policies |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Database** | Supabase Postgres (Ireland, eu-west-1) · RLS · restrictive `aal2` policies |
 | <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + password · TOTP (two factors) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Storage** | Supabase Storage · private bucket · signed URLs |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (encrypted backups, imports) |
@@ -96,9 +97,7 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       ├── features/
-│       ├── core/
-│       └── shared/
+│       └── features/today/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,12 +111,11 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 
 ```bash
 cd frontend
-cp .env.example .env    # Fill in the values
-npm install
-npm start           # runs set-env.mjs, then ng serve
+npm ci
+npm start
 ```
 
-> Open `http://localhost:4200` ✨
+> Open `http://localhost:4200` ✨ No configuration is needed yet.
 
 ### Supabase
 
@@ -126,7 +124,9 @@ supabase start          # Docker
 supabase db reset       # migrations + seed.sql
 ```
 
-### Jobs
+### Jobs (planned)
+
+There are no jobs yet. Once `jobs/requirements.txt` exists:
 
 ```bash
 cd jobs
@@ -140,7 +140,7 @@ cp .env.example .env    # Fill in the values
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Environment Variables
 
-Angular CLI does not read `.env` files. A small script (`frontend/scripts/set-env.mjs`, issue #6) turns these variables into a generated, git-ignored environment file before each start and build; see `frontend/README.md`. Names only here, never values.
+**Planned, not used yet.** Angular CLI does not read `.env` files. A small script (`frontend/scripts/set-env.mjs`, issue #6) will turn these variables into a generated, git-ignored environment file before each start and build; see `frontend/README.md`. Names only here, never values.
 
 ```env
 # frontend/.env
@@ -162,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (production) · `develop` (integration) · `feature/*`, `fix/*`, `chore/*` branches merged through pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planning:** issues with labels and milestones, tracked on the [project board](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (structural for now):** GitHub Actions builds the frontend and checks the Python jobs on every pull request. Until `frontend/package.json` and `jobs/requirements.txt` exist those steps are skipped, so a green check only means the structure is valid, not that the app was built or tested.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** on every pull request GitHub Actions lints, builds and tests the frontend and runs the database tests on a local Supabase stack with synthetic data. The Python jobs step is skipped until `jobs/requirements.txt` exists, so its green check only means the structure is valid.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Public repo, private data:** only code and fictitious seed data live here. Secret scanning and push protection are on.
 
 <br/>

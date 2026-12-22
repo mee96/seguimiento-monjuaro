@@ -11,7 +11,7 @@
 <br/><br/>
 
 ![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Ireland-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
 ![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** es una PWA personal y privada para registrar un tratamiento de cinco meses con Mounjaro (tirzepatida) junto con el bienestar diario, las medidas corporales, los pesajes del gimnasio y las fotos de progreso. Es **solo una herramienta de seguimiento**: nunca recomienda dosis, no cambia pautas ni sustituye al médico.
 
-Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y Storage privado en Frankfurt), con cada tabla protegida por **Row Level Security** y una política de segundo factor (`aal2`), alojamiento estático en **Cloudflare Pages** y pequeños jobs en **Python** para copias cifradas e importaciones.
+Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y Storage privado en Irlanda), con cada tabla protegida por **Row Level Security** y una política de segundo factor (`aal2`), alojamiento estático en **Cloudflare Pages** y pequeños jobs en **Python** para copias cifradas e importaciones.
 
 <br/>
 
@@ -43,12 +43,13 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 | Área | Estado |
 | :--- | :--- |
 | Estructura del repositorio, labels, milestones | ✅ Hecho |
-| CI | ⚠️ Frontend y jobs: solo estructural, sus pasos de compilación y pruebas se omiten hasta que existan `frontend/package.json` y `jobs/requirements.txt`. Base de datos: ejecuta las pruebas de Supabase local |
-| Privacy guard (archivos + secretos) | 🔍 En revisión ([#14](../../pull/14)) |
+| CI | ✅ Frontend: lint, compilación y pruebas. Base de datos: pruebas de Supabase local. ⚠️ Jobs: solo estructural, sus pasos se omiten hasta que exista `jobs/requirements.txt` |
+| Base del frontend | 🧪 App Angular con una única pantalla *Hoy* estática y texto ficticio. Todavía sin PWA, acceso, navegación ni datos guardados ([#6](../../issues/6)) |
+| Privacy guard (archivos + secretos) | ✅ Hecho |
 | Base de datos, RLS y políticas `aal2` | 🧪 Evidencia solo en un entorno local: migraciones y pruebas de ensayo en `supabase/` con datos sintéticos. Esquema sin aprobar; nada aplicado al proyecto real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Acceso con dos factores TOTP | 📋 Planificado ([#4](../../issues/4)) |
 | Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
-| Funcionalidades (inyecciones, diario, cuerpo, fotos) | 📋 Planificado ([#7](../../issues/7)–[#10](../../issues/10)) |
+| Funcionalidades del MVP en dos entregas (1 y 20 de enero) | 📋 Planificado ([alcance](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 
@@ -56,7 +57,7 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Características principales
 
-> 🚧 **En desarrollo.** Nada de lo siguiente está implementado todavía: es el plan de `v0.1 · Día 1`. Ver *Estado* arriba.
+> 🚧 **En desarrollo.** Nada de lo siguiente está implementado todavía: es el plan del MVP ([alcance](docs/MVP_SCOPE.md)). Ver *Estado* arriba.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Registro de inyecciones:** fecha y hora reales y previstas, dosis, zona y lado, con calendario e historial.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diario de bienestar:** ocho apartados plegables, días parciales, guardado automático y cola sin conexión.
@@ -81,7 +82,7 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 | Capa | Tecnología |
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de datos** | Supabase Postgres (Frankfurt) · RLS · políticas restrictivas `aal2` |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de datos** | Supabase Postgres (Irlanda, eu-west-1) · RLS · políticas restrictivas `aal2` |
 | <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + contraseña · TOTP (dos factores) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Almacenamiento** | Supabase Storage · bucket privado · URLs firmadas |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (copias cifradas, importaciones) |
@@ -96,9 +97,7 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       ├── features/
-│       ├── core/
-│       └── shared/
+│       └── features/today/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,12 +111,11 @@ Construida como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y
 
 ```bash
 cd frontend
-cp .env.example .env    # Rellena los valores
-npm install
-npm start           # ejecuta set-env.mjs y luego ng serve
+npm ci
+npm start
 ```
 
-> Abre `http://localhost:4200` ✨
+> Abre `http://localhost:4200` ✨ Todavía no hace falta configurar nada.
 
 ### Supabase
 
@@ -126,7 +124,9 @@ supabase start          # Docker
 supabase db reset       # migrations + seed.sql
 ```
 
-### Jobs
+### Jobs (planificado)
+
+Todavía no hay ningún job. Cuando exista `jobs/requirements.txt`:
 
 ```bash
 cd jobs
@@ -140,7 +140,7 @@ cp .env.example .env    # Rellena los valores
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables de entorno
 
-Angular CLI no lee archivos `.env`. Un pequeño script (`frontend/scripts/set-env.mjs`, issue #6) convierte estas variables en un archivo de entorno generado e ignorado por git antes de cada arranque y compilación; ver `frontend/README.md`. Aquí solo van los nombres, nunca los valores.
+**Planificado, todavía sin uso.** Angular CLI no lee archivos `.env`. Un pequeño script (`frontend/scripts/set-env.mjs`, issue #6) convertirá estas variables en un archivo de entorno generado e ignorado por git antes de cada arranque y compilación; ver `frontend/README.md`. Aquí solo van los nombres, nunca los valores.
 
 ```env
 # frontend/.env
@@ -162,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (producción) · `develop` (integración) · ramas `feature/*`, `fix/*`, `chore/*` que entran mediante pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planificación:** issues con labels y milestones, seguidas en el [tablero del proyecto](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (de momento estructural):** GitHub Actions compila el frontend y comprueba los jobs de Python en cada pull request. Mientras no existan `frontend/package.json` y `jobs/requirements.txt` esos pasos se omiten, así que un check en verde solo indica que la estructura es válida, no que la app se haya compilado ni probado.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** en cada pull request GitHub Actions pasa el lint, compila y prueba el frontend, y ejecuta las pruebas de base de datos en un Supabase local con datos sintéticos. El paso de los jobs de Python se omite hasta que exista `jobs/requirements.txt`, así que su check en verde solo indica que la estructura es válida.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Repositorio público, datos privados:** aquí solo hay código y datos de prueba ficticios. Secret scanning y push protection activados.
 
 <br/>

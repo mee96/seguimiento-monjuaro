@@ -11,7 +11,7 @@
 <br/><br/>
 
 ![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Ireland-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
 ![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** és una PWA personal i privada per registrar un tractament de cinc mesos amb Mounjaro (tirzepatida) juntament amb el benestar diari, les mesures corporals, les pesades del gimnàs i les fotos de progrés. És **només una eina de seguiment**: mai recomana dosis, no canvia pautes ni substitueix el metge.
 
-Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP i Storage privat a Frankfurt), amb cada taula protegida per **Row Level Security** i una política de segon factor (`aal2`), allotjament estàtic a **Cloudflare Pages** i petits jobs en **Python** per a còpies xifrades i importacions.
+Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP i Storage privat a Irlanda), amb cada taula protegida per **Row Level Security** i una política de segon factor (`aal2`), allotjament estàtic a **Cloudflare Pages** i petits jobs en **Python** per a còpies xifrades i importacions.
 
 <br/>
 
@@ -43,12 +43,13 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | Àrea | Estat |
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
-| CI | ⚠️ Frontend i jobs: només estructural, els seus passos de compilació i proves s'ometen fins que existeixin `frontend/package.json` i `jobs/requirements.txt`. Base de dades: executa les proves de Supabase local |
-| Privacy guard (fitxers + secrets) | 🔍 En revisió ([#14](../../pull/14)) |
+| CI | ✅ Frontend: lint, compilació i proves. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
+| Base del frontend | 🧪 App Angular amb una única pantalla *Hoy* estàtica i text fictici. Encara sense PWA, accés, navegació ni dades desades ([#6](../../issues/6)) |
+| Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | 🧪 Evidència només en un entorn local: migracions i proves d'assaig a `supabase/` amb dades sintètiques. Esquema sense aprovar; res aplicat al projecte real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
 | Porta de seguretat | 📋 Planificat ([#5](../../issues/5)) |
-| Funcionalitats (injeccions, diari, cos, fotos) | 📋 Planificat ([#7](../../issues/7)–[#10](../../issues/10)) |
+| Funcionalitats del MVP en dos lliuraments (1 i 20 de gener) | 📋 Planificat ([abast](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
 <br/>
 
@@ -56,7 +57,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 
 ## <img src="https://api.iconify.design/ph/sparkle-fill.svg?color=%235B9BD5&height=24" height="22"> &nbsp;Característiques principals
 
-> 🚧 **En desenvolupament.** Res del que segueix està implementat encara: és el pla de `v0.1 · Dia 1`. Vegeu *Estat* a dalt.
+> 🚧 **En desenvolupament.** Res del que segueix està implementat encara: és el pla de l'MVP ([abast](docs/MVP_SCOPE.md)). Vegeu *Estat* a dalt.
 
 * <img src="https://api.iconify.design/ph/syringe-fill.svg?color=%23FF6FA8&height=18" height="16"> **Registre d'injeccions:** data i hora reals i previstes, dosi, zona i costat, amb calendari i historial.
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diari de benestar:** vuit apartats plegables, dies parcials, desament automàtic i cua sense connexió.
@@ -81,7 +82,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | Capa | Tecnologia |
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de dades** | Supabase Postgres (Frankfurt) · RLS · polítiques restrictives `aal2` |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de dades** | Supabase Postgres (Irlanda, eu-west-1) · RLS · polítiques restrictives `aal2` |
 | <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + contrasenya · TOTP (dos factors) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Emmagatzematge** | Supabase Storage · bucket privat · URLs signades |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (còpies xifrades, importacions) |
@@ -96,9 +97,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       ├── features/
-│       ├── core/
-│       └── shared/
+│       └── features/today/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,12 +111,11 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 
 ```bash
 cd frontend
-cp .env.example .env    # Omple els valors
-npm install
-npm start           # executa set-env.mjs i després ng serve
+npm ci
+npm start
 ```
 
-> Obre `http://localhost:4200` ✨
+> Obre `http://localhost:4200` ✨ Encara no cal configurar res.
 
 ### Supabase
 
@@ -126,7 +124,9 @@ supabase start          # Docker
 supabase db reset       # migrations + seed.sql
 ```
 
-### Jobs
+### Jobs (planificat)
+
+Encara no hi ha cap job. Quan existeixi `jobs/requirements.txt`:
 
 ```bash
 cd jobs
@@ -140,7 +140,7 @@ cp .env.example .env    # Omple els valors
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables d'entorn
 
-Angular CLI no llegeix fitxers `.env`. Un petit script (`frontend/scripts/set-env.mjs`, issue #6) converteix aquestes variables en un fitxer d'entorn generat i ignorat per git abans de cada arrencada i compilació; vegeu `frontend/README.md`. Aquí només hi van els noms, mai els valors.
+**Planificat, encara sense ús.** Angular CLI no llegeix fitxers `.env`. Un petit script (`frontend/scripts/set-env.mjs`, issue #6) convertirà aquestes variables en un fitxer d'entorn generat i ignorat per git abans de cada arrencada i compilació; vegeu `frontend/README.md`. Aquí només hi van els noms, mai els valors.
 
 ```env
 # frontend/.env
@@ -162,7 +162,7 @@ BACKUP_AGE_RECIPIENT=...
 * <img src="https://api.iconify.design/ph/git-branch-bold.svg?color=%232FB5AE&height=16" height="14"> **Gitflow:** `main` (producció) · `develop` (integració) · branques `feature/*`, `fix/*`, `chore/*` que entren mitjançant pull requests.
 * <img src="https://api.iconify.design/ph/git-commit-bold.svg?color=%232FB5AE&height=16" height="14"> **Conventional Commits:** `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`…
 * <img src="https://api.iconify.design/ph/kanban-bold.svg?color=%232FB5AE&height=16" height="14"> **Planificació:** issues amb labels i milestones, seguides al [tauler del projecte](../../projects).
-* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI (de moment estructural):** GitHub Actions compila el frontend i comprova els jobs de Python a cada pull request. Mentre no existeixin `frontend/package.json` i `jobs/requirements.txt` aquests passos s'ometen, així que un check en verd només indica que l'estructura és vàlida, no que l'app s'hagi compilat ni provat.
+* <img src="https://api.iconify.design/ph/check-circle-bold.svg?color=%232FB5AE&height=16" height="14"> **CI:** a cada pull request GitHub Actions passa el lint, compila i prova el frontend, i executa les proves de base de dades en un Supabase local amb dades sintètiques. El pas dels jobs de Python s'omet fins que existeixi `jobs/requirements.txt`, així que el seu check en verd només indica que l'estructura és vàlida.
 * <img src="https://api.iconify.design/ph/lock-bold.svg?color=%232FB5AE&height=16" height="14"> **Repositori públic, dades privades:** aquí només hi ha codi i dades de prova fictícies. Secret scanning i push protection activats.
 
 <br/>
