@@ -233,16 +233,20 @@ select throws_ok(
 select lives_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e1', '2026-11-28') on conflict (id) do nothing $$,
   'a retried insert of a live id with on conflict do nothing still does nothing');
-select throws_ok(
-  $$ select count(*) from private.used_id $$,
-  '42501', null, 'the list of used ids cannot be read through the Data API');
+insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e3', '2026-11-28')
+  on conflict (user_id, local_date) do nothing;
+select lives_ok(
+  $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e3', '2026-11-27') $$,
+  'an insert skipped by another rule leaves its id usable (second check, point 1)');
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
 select throws_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
   '42501', null, 'B without a TOTP cannot insert');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select lives_ok(
+  $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
+  'an id rejected without a TOTP can be used once the TOTP is fresh');
 reset role;
-select is((select count(*)::int from private.used_id where id = '90000000-0000-4000-8000-0000000000e2'), 0,
-  'a rejected insert leaves its id free');
 
 select * from finish();
 rollback;

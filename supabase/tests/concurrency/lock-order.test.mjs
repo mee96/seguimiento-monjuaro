@@ -206,24 +206,28 @@ test('re-inserting the id of a child while its day is being deleted does not dea
   const day = randomUUID();
   const other = randomUUID();
   const [first, second] = [randomUUID(), randomUUID()];
+  // "bowel" comes before "pain" both in insertion order and in the (day_id, section) index,
+  // so the cascade reaches the first child before the second, whichever plan it uses.
   await admin.run(`insert into public.diary_day (id, user_id, local_date) values
       ('${day}', '${uid}', '2026-11-05'), ('${other}', '${uid}', '2026-11-06');
     insert into public.diary_section (id, user_id, day_id, section, state) values
-      ('${first}', '${uid}', '${day}', 'pain', 'no_symptoms'),
-      ('${second}', '${uid}', '${day}', 'bowel', 'no_symptoms');`);
+      ('${first}', '${uid}', '${day}', 'bowel', 'no_symptoms');
+    insert into public.diary_section (id, user_id, day_id, section, state) values
+      ('${second}', '${uid}', '${day}', 'pain', 'no_symptoms');`);
   const version = lastLine(await admin.run(`select version from public.diary_day where id = '${day}';`));
   const hold = new Session('lock_order_hold4');
   const d = await userSession('lock_order_d4', uid);
   const i = await userSession('lock_order_i4', uid);
 
-  // Whichever child the cascade reaches first, the other one is held, so the delete stops
-  // with one child gone and one still there. The re-insert reuses the id of each in turn.
-  await hold.run(`begin; select 1 from public.diary_section where id in ('${first}', '${second}') for update;`);
+  // Only the second child is held, so the delete stops with the first child already
+  // deleted (not yet committed). The re-insert then reuses the id of the first child.
+  await hold.run(`begin; select 1 from public.diary_section where id = '${second}' for update;`);
   const deleting = d.start(`select public.delete_row('diary_day', '${day}', ${version}, gen_random_uuid()) ->> 'status';`);
   await blocked('lock_order_d4');
+  const gone = await admin.run(`select count(*) from (select 1 from public.diary_section where id = '${first}' for key share skip locked) x;`);
   const reinsert = i.start(`insert into public.diary_section (id, day_id, section, state)
     values ('${first}', '${other}', 'pain', 'no_symptoms');`);
-  await Promise.race([blocked('lock_order_i4').catch(() => {}), reinsert]);
+  await blocked('lock_order_i4');
   await hold.run('commit;');
   const deleted = await deleting;
   const inserted = await reinsert;
@@ -231,8 +235,9 @@ test('re-inserting the id of a child while its day is being deleted does not dea
   d.close();
   i.close();
 
+  assert.equal(lastLine(gone), '0', 'the first child is already being deleted when the re-insert starts');
   assert.notEqual(sqlstate(deleted), '40P01', `the delete deadlocked: ${deleted}`);
   assert.notEqual(sqlstate(inserted), '40P01', `the re-insert deadlocked: ${inserted}`);
   assert.equal(lastLine(deleted), 'deleted', `the day is deleted: ${deleted}`);
-  assert.equal(sqlstate(inserted), '23505', `the id of the child stays retired: ${inserted}`);
+  assert.match(inserted, /SQLSTATE=23505 id belongs to a deleted row/, `the id of the child stays retired: ${inserted}`);
 });

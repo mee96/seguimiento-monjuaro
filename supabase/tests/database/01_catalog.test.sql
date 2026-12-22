@@ -165,8 +165,8 @@ select set_eq(
           unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
      union all
      select unnest(array['private.change_log:SELECT', 'public.change_log_view:SELECT',
-                         'private.sync_op:SELECT', 'private.sync_op:INSERT', 'private.used_id:INSERT']) $$,
-  'sync_writer holds exactly: update on 13 tables, delete on 9, the ledger, insert-only used ids, and read-only history');
+                         'private.sync_op:SELECT', 'private.sync_op:INSERT']) $$,
+  'sync_writer holds exactly: update on 13 tables, delete on 9, the ledger, and read-only history');
 
 select * from finish();
 rollback;
