@@ -3,7 +3,7 @@
 begin;
 \ir setup.inc
 
-select plan(25);
+select plan(29);
 
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
@@ -103,15 +103,25 @@ select lives_ok(
   format($$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a2', %L) $$,
          (now() at time zone 'Europe/Madrid')::date),
   'today is accepted');
-select pg_temp.upd('profile', '00000000-0000-4000-8000-0000000000a1', '{"time_zone": "Pacific/Kiritimati"}');
+select throws_ok(
+  format($$ select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a2', jsonb_build_object('local_date', %L::date)) $$,
+         (now() at time zone 'Europe/Madrid')::date + 30),
+  '23514', 'local_date cannot be in the future', 'moving a diary day into the future is rejected');
+-- The profile's time zone decides what "today" is. Pago Pago (UTC-11) and Kiritimati (UTC+14)
+-- are 25 hours apart, so their dates always differ: the test does not depend on the time it runs.
+select is(pg_temp.del('diary_day', '90000000-0000-4000-8000-0000000000a2'), 'deleted', 'precondition: the Madrid day is removed');
+select is(pg_temp.upd('profile', '00000000-0000-4000-8000-0000000000a1', '{"time_zone": "Pacific/Pago_Pago"}'), 'saved',
+  'precondition: the profile is in Pago Pago');
+select throws_ok(
+  format($$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a3', %L) $$,
+         (now() at time zone 'Pacific/Kiritimati')::date),
+  '23514', 'local_date cannot be in the future', 'today in Kiritimati is still the future in Pago Pago');
+select is(pg_temp.upd('profile', '00000000-0000-4000-8000-0000000000a1', '{"time_zone": "Pacific/Kiritimati"}'), 'saved',
+  'precondition: the profile is in Kiritimati');
 select lives_ok(
   format($$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000a3', %L) $$,
          (now() at time zone 'Pacific/Kiritimati')::date),
-  'today is computed in the profile''s time zone (UTC+14)');
-select throws_ok(
-  format($$ select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a2', jsonb_build_object('local_date', %L::date)) $$,
-         (now() at time zone 'Pacific/Kiritimati')::date + 30),
-  '23514', 'local_date cannot be in the future', 'moving a diary day into the future is rejected');
+  'the same date is accepted once the profile is in Kiritimati');
 
 -- M-04: deleting an account with every table filled leaves the other user intact -----
 reset role;
