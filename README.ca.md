@@ -11,7 +11,7 @@
 <br/><br/>
 
 ![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Ireland-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
 ![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** és una PWA personal i privada per registrar un tractament de cinc mesos amb Mounjaro (tirzepatida) juntament amb el benestar diari, les mesures corporals, les pesades del gimnàs i les fotos de progrés. És **només una eina de seguiment**: mai recomana dosis, no canvia pautes ni substitueix el metge.
 
-Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP i Storage privat a Frankfurt), amb cada taula protegida per **Row Level Security** i una política de segon factor (`aal2`), allotjament estàtic a **Cloudflare Pages** i petits jobs en **Python** per a còpies xifrades i importacions.
+Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP i Storage privat a Irlanda), amb cada taula protegida per **Row Level Security** i una política de segon factor (`aal2`), allotjament estàtic a **Cloudflare Pages** i petits jobs en **Python** per a còpies xifrades i importacions.
 
 <br/>
 
@@ -81,7 +81,7 @@ Construïda com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP
 | Capa | Tecnologia |
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de dades** | Supabase Postgres (Frankfurt) · RLS · polítiques restrictives `aal2` |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de dades** | Supabase Postgres (Irlanda, eu-west-1) · RLS · polítiques restrictives `aal2` |
 | <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + contrasenya · TOTP (dos factors) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Emmagatzematge** | Supabase Storage · bucket privat · URLs signades |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (còpies xifrades, importacions) |

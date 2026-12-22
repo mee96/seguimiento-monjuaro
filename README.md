@@ -11,7 +11,7 @@
 <br/><br/>
 
 ![Angular](https://img.shields.io/badge/Angular-PWA-c5b9f0?style=for-the-badge&logo=angular&logoColor=2d1b6e)
-![Supabase](https://img.shields.io/badge/Supabase-Frankfurt-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
+![Supabase](https://img.shields.io/badge/Supabase-Ireland-a8c4f0?style=for-the-badge&logo=supabase&logoColor=2d1b6e)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-b8e8d4?style=for-the-badge&logo=postgresql&logoColor=2d1b6e)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-f0e4a0?style=for-the-badge&logo=cloudflare&logoColor=2d1b6e)
 ![Python](https://img.shields.io/badge/Python-Jobs-f4b8d4?style=for-the-badge&logo=python&logoColor=2d1b6e)
@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** is a personal, private PWA to log a five-month treatment with Mounjaro (tirzepatide) together with daily wellbeing, body measurements, gym-scale readings and progress photos. It is a **tracking tool only**: it never recommends doses, changes schedules or replaces medical advice.
 
-Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and private Storage in Frankfurt), with every table protected by **Row Level Security** and a second-factor (`aal2`) policy, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
+Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and private Storage in Ireland), with every table protected by **Row Level Security** and a second-factor (`aal2`) policy, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
 
 <br/>
 
@@ -81,7 +81,7 @@ Built as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and
 | Layer | Technology |
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
-| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Database** | Supabase Postgres (Frankfurt) · RLS · restrictive `aal2` policies |
+| <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Database** | Supabase Postgres (Ireland, eu-west-1) · RLS · restrictive `aal2` policies |
 | <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + password · TOTP (two factors) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Storage** | Supabase Storage · private bucket · signed URLs |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (encrypted backups, imports) |

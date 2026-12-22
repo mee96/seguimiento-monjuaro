@@ -15,6 +15,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Local Supabase stack for evidence only (`supabase/config.jsonc`, test migrations, pgTAP and HTTP tests) with synthetic data, and a *Database (Supabase local)* CI job. Gives partial evidence for checks 2a, 4, 5, 6, decisions P1, P2, D4 and D8 and the integrity checks of proposal v2 (what is still missing is listed in `supabase/README.md`); the schema is not approved and nothing is applied to the real project.
 
 ### Changed
+- Supabase region is West EU (Ireland, `eu-west-1`), chosen by the owner instead of Frankfurt; READMEs updated.
 - Template adapted to the real stack: Angular PWA, Supabase (Frankfurt), Cloudflare Pages and Python jobs; `backend/` replaced by `supabase/` and `jobs/`; CI checks `jobs/` instead of `backend/`; READMEs in EN/ES/CA rewritten for the project, with a *Status* table separating what is done from what is planned.
 - CI marks skipped build/test steps with a notice and a run-summary line: it is structural only until the frontend and jobs exist.
 - Frontend configuration documented: Angular CLI does not read `.env`; a `set-env.mjs` script (issue #6) will generate a git-ignored environment file.
