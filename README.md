@@ -44,7 +44,7 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
 | CI | ✅ Frontend: lint, build and tests. Database: local Supabase tests. ⚠️ Jobs: structural only, their steps skip until `jobs/requirements.txt` exists |
-| Frontend base | 🧪 Angular app with one static *Today* screen and fictional text. No PWA, sign-in, navigation or saved data yet ([#6](../../issues/6)) |
+| Frontend base | 🧪 Angular app with the visual base, responsive navigation and placeholder screens. No PWA, sign-in, real screens or saved data yet ([#6](../../issues/6)) |
 | Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | 🧪 Evidence on a local stack only: test migrations and tests in `supabase/` with synthetic data. Schema not approved; nothing applied to the real project ([#3](../../issues/3), [#5](../../issues/5)) |
 | Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
@@ -97,7 +97,8 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       └── features/today/
+│       ├── features/
+│       └── shared/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,10 +113,11 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 ```bash
 cd frontend
 npm ci
+cp .env.example .env    # Fill in both public values
 npm start
 ```
 
-> Open `http://localhost:4200` ✨ No configuration is needed yet.
+> Open `http://localhost:4200` ✨ Without `frontend/.env` the app does not start. The values are not used to connect to Supabase yet.
 
 ### Supabase
 
@@ -140,7 +142,7 @@ cp .env.example .env    # Fill in the values
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Environment Variables
 
-**Planned, not used yet.** Angular CLI does not read `.env` files. A small script (`frontend/scripts/set-env.mjs`, issue #6) will turn these variables into a generated, git-ignored environment file before each start and build; see `frontend/README.md`. Names only here, never values.
+**Frontend:** Angular CLI does not read `.env` files. Before each start, build and watch, `frontend/scripts/set-env.mjs` checks these variables and writes a generated, git-ignored environment file; see `frontend/README.md`. It only accepts public values. **Jobs:** planned, not used yet. Names only here, never values.
 
 ```env
 # frontend/.env

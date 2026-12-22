@@ -44,7 +44,7 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
 | CI | ✅ Frontend: lint, compilació i proves. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
-| Base del frontend | 🧪 App Angular amb una única pantalla *Hoy* estàtica i text fictici. Encara sense PWA, accés, navegació ni dades desades ([#6](../../issues/6)) |
+| Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable i pantalles provisionals. Encara sense PWA, accés, pantalles reals ni dades desades ([#6](../../issues/6)) |
 | Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | 🧪 Evidència només en un entorn local: migracions i proves d'assaig a `supabase/` amb dades sintètiques. Esquema sense aprovar; res aplicat al projecte real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Accés amb dos factors TOTP | 📋 Planificat ([#4](../../issues/4)) |
@@ -97,7 +97,8 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 <pre><code>seguimiento-monjuaro/
 ├── 🅰️ frontend/          Angular PWA
 │   └── src/app/
-│       └── features/today/
+│       ├── features/
+│       └── shared/
 ├── 🗄️ supabase/          migrations · RLS / aal2 policies · security tests
 └── 🐍 jobs/              Python: encrypted backups · imports</code></pre>
 
@@ -112,10 +113,11 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 ```bash
 cd frontend
 npm ci
+cp .env.example .env    # Omple els dos valors públics
 npm start
 ```
 
-> Obre `http://localhost:4200` ✨ Encara no cal configurar res.
+> Obre `http://localhost:4200` ✨ Sense `frontend/.env` l'app no arrenca. Els valors encara no es fan servir per connectar amb Supabase.
 
 ### Supabase
 
@@ -140,7 +142,7 @@ cp .env.example .env    # Omple els valors
 
 ## <img src="https://api.iconify.design/ph/sliders-horizontal-fill.svg?color=%23FF6FA8&height=24" height="22"> &nbsp;Variables d'entorn
 
-**Planificat, encara sense ús.** Angular CLI no llegeix fitxers `.env`. Un petit script (`frontend/scripts/set-env.mjs`, issue #6) convertirà aquestes variables en un fitxer d'entorn generat i ignorat per git abans de cada arrencada i compilació; vegeu `frontend/README.md`. Aquí només hi van els noms, mai els valors.
+**Frontend:** Angular CLI no llegeix fitxers `.env`. Abans de cada arrencada, compilació o mode watch, `frontend/scripts/set-env.mjs` comprova aquestes variables i escriu un fitxer d'entorn generat i ignorat per git; vegeu `frontend/README.md`. Només accepta valors públics. **Jobs:** planificat, encara sense ús. Aquí només hi van els noms, mai els valors.
 
 ```env
 # frontend/.env
