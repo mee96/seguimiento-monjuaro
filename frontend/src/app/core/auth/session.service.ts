@@ -83,7 +83,11 @@ export class SessionService implements OnDestroy {
   /** Read-only session state. Emits the current value on subscription. */
   readonly state$: Observable<SessionState> = this.stateSubject.asObservable();
 
+  private readonly onOnline = () => void this.refresh();
+
   constructor() {
+    // A state decided offline is checked with the server as soon as the network is back.
+    globalThis.addEventListener?.('online', this.onOnline);
     void this.refresh();
   }
 
@@ -113,6 +117,7 @@ export class SessionService implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    globalThis.removeEventListener?.('online', this.onOnline);
     this.unsubscribe?.();
   }
 

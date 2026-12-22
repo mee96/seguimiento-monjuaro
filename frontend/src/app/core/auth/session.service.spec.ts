@@ -218,6 +218,21 @@ describe('SessionService', () => {
     expect(await TestBed.inject(SessionService).refresh()).toBe('ready');
   });
 
+  it('checks the session with the server again when the network comes back', async () => {
+    const { service, fake } = setup({ offline: true }, (s) =>
+      storeFakeSession(s, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] }),
+    );
+    expect(await service.refresh()).toBe('ready');
+    fake.state.offline = false;
+    fake.state.refreshRefused = new AuthApiError(
+      'Invalid Refresh Token',
+      400,
+      'refresh_token_not_found',
+    );
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(service.state).toBe('signed-out'));
+  });
+
   describe('when the client library cannot be loaded', () => {
     function setupUnloadable(
       prepare: (store: MemoryStore) => void = () => undefined,
