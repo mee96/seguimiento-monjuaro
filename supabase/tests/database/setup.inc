@@ -107,32 +107,40 @@ exception when others then return sqlstate;
 end;
 $$;
 
--- User A (aal2, fresh TOTP) creates one row in every data table. Fixed synthetic ids.
-create function pg_temp.seed_a()
+-- The caller (aal2, fresh TOTP) creates one row in every data table, plus a second
+-- diary symptom. Ids end in s1 (s2 for the programme and the second symptom).
+-- seed_a() gives user A the fixed ids used across the tests.
+create function pg_temp.seed_user(s1 text, s2 text)
 returns void
 language sql
 as $$
-  insert into public.profile (id, display_name, height_cm) values ('00000000-0000-4000-8000-0000000000a1', 'Synthetic A', 165);
-  insert into public.programme (id, starts_on, ends_on) values ('00000000-0000-4000-8000-0000000000a2', '2027-01-01', '2027-05-31');
+  insert into public.profile (id, display_name, height_cm) values (('00000000-0000-4000-8000-0000000000' || s1)::uuid, 'Synthetic A', 165);
+  insert into public.programme (id, starts_on, ends_on) values (('00000000-0000-4000-8000-0000000000' || s2)::uuid, '2026-11-01', '2027-05-31');
   insert into public.prescription (id, medication, dose_mg, interval_days, starts_on)
-    values ('10000000-0000-4000-8000-0000000000a1', 'Synthetic medication', 2.5, 7, '2027-01-01');
+    values (('10000000-0000-4000-8000-0000000000' || s1)::uuid, 'Synthetic medication', 2.5, 7, '2026-11-01');
   insert into public.planned_dose (id, prescription_id, planned_on, source)
-    values ('20000000-0000-4000-8000-0000000000a1', '10000000-0000-4000-8000-0000000000a1', '2027-01-01', 'generated');
+    values (('20000000-0000-4000-8000-0000000000' || s1)::uuid, ('10000000-0000-4000-8000-0000000000' || s1)::uuid, '2026-11-01', 'generated');
   insert into public.administration (id, prescription_id, planned_dose_id, administered_at, administered_tz, dose_mg, prescribed_dose_mg, site, side)
-    values ('30000000-0000-4000-8000-0000000000a1', '10000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-0000000000a1',
-            '2027-01-01 09:00+01', 'Europe/Madrid', 2.5, 2.5, 'abdomen', 'left');
-  insert into public.device (id, name, kind) values ('40000000-0000-4000-8000-0000000000a1', 'Synthetic scale', 'gym_scale');
+    values (('30000000-0000-4000-8000-0000000000' || s1)::uuid, ('10000000-0000-4000-8000-0000000000' || s1)::uuid, ('20000000-0000-4000-8000-0000000000' || s1)::uuid,
+            '2026-11-01 09:00+01', 'Europe/Madrid', 2.5, 2.5, 'abdomen', 'left');
+  insert into public.device (id, name, kind) values (('40000000-0000-4000-8000-0000000000' || s1)::uuid, 'Synthetic scale', 'gym_scale');
   insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
-    values ('50000000-0000-4000-8000-0000000000a1', '2027-01-02 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.0, 'bia');
-  insert into public.measurement_zone (id, name, view) values ('60000000-0000-4000-8000-0000000000a1', 'Waist', 'front');
-  insert into public.measurement_session (id, measured_on) values ('70000000-0000-4000-8000-0000000000a1', '2027-01-02');
+    values (('50000000-0000-4000-8000-0000000000' || s1)::uuid, '2026-11-02 08:00+01', ('40000000-0000-4000-8000-0000000000' || s1)::uuid, 70.0, 'bia');
+  insert into public.measurement_zone (id, name, view) values (('60000000-0000-4000-8000-0000000000' || s1)::uuid, 'Waist', 'front');
+  insert into public.measurement_session (id, measured_on) values (('70000000-0000-4000-8000-0000000000' || s1)::uuid, '2026-11-02');
   insert into public.measurement_value (id, zone_id, session_id, measured_on, value_cm)
-    values ('80000000-0000-4000-8000-0000000000a1', '60000000-0000-4000-8000-0000000000a1', '70000000-0000-4000-8000-0000000000a1', '2027-01-02', 80.0);
-  insert into public.diary_day (id, local_date, mood) values ('90000000-0000-4000-8000-0000000000a1', '2027-01-02', 3);
-  insert into public.diary_section (id, day_id, section, state) values ('91000000-0000-4000-8000-0000000000a1', '90000000-0000-4000-8000-0000000000a1', 'general', 'as_usual');
-  insert into public.diary_symptom (id, day_id, category, kind, intensity) values ('92000000-0000-4000-8000-0000000000a1', '90000000-0000-4000-8000-0000000000a1', 'digestive', 'nausea', 1);
-  insert into public.diary_symptom (id, day_id, category, kind, intensity) values ('92000000-0000-4000-8000-0000000000a2', '90000000-0000-4000-8000-0000000000a1', 'digestive', 'reflux', 1);
+    values (('80000000-0000-4000-8000-0000000000' || s1)::uuid, ('60000000-0000-4000-8000-0000000000' || s1)::uuid, ('70000000-0000-4000-8000-0000000000' || s1)::uuid, '2026-11-02', 80.0);
+  insert into public.diary_day (id, local_date, mood) values (('90000000-0000-4000-8000-0000000000' || s1)::uuid, '2026-11-02', 3);
+  insert into public.diary_section (id, day_id, section, state) values (('91000000-0000-4000-8000-0000000000' || s1)::uuid, ('90000000-0000-4000-8000-0000000000' || s1)::uuid, 'general', 'as_usual');
+  insert into public.diary_symptom (id, day_id, category, kind, intensity) values (('92000000-0000-4000-8000-0000000000' || s1)::uuid, ('90000000-0000-4000-8000-0000000000' || s1)::uuid, 'digestive', 'nausea', 1);
+  insert into public.diary_symptom (id, day_id, category, kind, intensity) values (('92000000-0000-4000-8000-0000000000' || s2)::uuid, ('90000000-0000-4000-8000-0000000000' || s1)::uuid, 'digestive', 'reflux', 1);
 $$;
+
+
+create function pg_temp.seed_a()
+returns void
+language sql
+as $$ select pg_temp.seed_user('a1', 'a2'); $$;
 
 -- Copies A's rows as JSON (run as postgres, which bypasses RLS) so the insert
 -- attempts in the matrix use complete, valid rows.
