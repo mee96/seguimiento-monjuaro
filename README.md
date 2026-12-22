@@ -44,10 +44,10 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
 | CI | ✅ Frontend: lint, build and tests. Database: local Supabase tests. ⚠️ Jobs: structural only, their steps skip until `jobs/requirements.txt` exists |
-| Frontend base | 🧪 Angular app with the visual base, responsive navigation and placeholder screens. No PWA, sign-in, real screens or saved data yet ([#6](../../issues/6)) |
+| Frontend base | 🧪 Angular app with the visual base, responsive navigation, sign-in screens and the diary screen with example data. The other screens are placeholders. No PWA or saved data yet ([#6](../../issues/6)) |
 | Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | 🧪 Evidence on a local stack only: test migrations and tests in `supabase/` with synthetic data. Schema not approved; nothing applied to the real project ([#3](../../issues/3), [#5](../../issues/5)) |
-| Auth with two TOTP factors | 📋 Planned ([#4](../../issues/4)) |
+| Auth with two TOTP factors | 🧪 Session logic, sign-in screens and protected routes, tested with synthetic data only. Not tested against the real project. No local lock or code management yet ([#4](../../issues/4)) |
 | Security gate | 📋 Planned ([#5](../../issues/5)) |
 | MVP features in two deliveries (1 and 20 January) | 📋 Planned ([scope](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
@@ -117,7 +117,7 @@ cp .env.example .env    # Fill in both public values
 npm start
 ```
 
-> Open `http://localhost:4200` ✨ Without `frontend/.env` the app does not start. The values are not used to connect to Supabase yet.
+> Open `http://localhost:4200` ✨ Without `frontend/.env` the app does not start. The sign-in screen connects to the project set there: use a local or test one, not real data.
 
 ### Supabase
 
