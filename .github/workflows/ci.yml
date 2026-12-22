@@ -71,16 +71,25 @@ jobs:
           set -o pipefail
           eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node --test supabase/tests/api/*.test.mjs 2>&1 | tee http.log
+      - name: Concurrency tests (lock order, separate database sessions)
+        id: concurrency
+        if: always()
+        run: |
+          set -o pipefail
+          node --test supabase/tests/concurrency/*.test.mjs 2>&1 | tee concurrency.log
       - name: Summary
         if: always()
         env:
           PGTAP_OUTCOME: ${{ steps.pgtap.outcome }}
           HTTP_OUTCOME: ${{ steps.http.outcome }}
+          CONCURRENCY_OUTCOME: ${{ steps.concurrency.outcome }}
         run: |
           pgtap_line=$(grep -E '^Files=' pgtap.log 2>/dev/null | tail -1)
           pgtap_result=$(grep -E '^Result:' pgtap.log 2>/dev/null | tail -1)
           http_pass=$(grep -E '^# pass' http.log 2>/dev/null | awk '{print $3}')
           http_fail=$(grep -E '^# fail' http.log 2>/dev/null | awk '{print $3}')
+          conc_pass=$(grep -E '^# pass' concurrency.log 2>/dev/null | awk '{print $3}')
+          conc_fail=$(grep -E '^# fail' concurrency.log 2>/dev/null | awk '{print $3}')
           {
             echo "### 🧪 Database: evidence on a local Supabase stack with synthetic data"
             echo ""
@@ -90,6 +99,7 @@ jobs:
             echo "| :--- | :--- | :--- |"
             echo "| pgTAP | ${PGTAP_OUTCOME:-not run} | ${pgtap_line:-no output} ${pgtap_result} |"
             echo "| HTTP (Auth + Data API) | ${HTTP_OUTCOME:-not run} | pass ${http_pass:-?}, fail ${http_fail:-?} |"
+            echo "| Concurrency (lock order) | ${CONCURRENCY_OUTCOME:-not run} | pass ${conc_pass:-?}, fail ${conc_fail:-?} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   jobs:

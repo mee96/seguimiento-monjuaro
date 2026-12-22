@@ -6,7 +6,7 @@
 begin;
 \ir setup.inc
 
-select plan(25);
+select plan(26);
 
 -- Relations of every kind in the schemas we own (tables, partitioned tables, views,
 -- materialized views, foreign tables), and the privileges a role can hold on them.
@@ -15,7 +15,14 @@ create temp view rel as
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f');
 create temp view priv(p) as
-  values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER');
+  values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN');
+
+-- Audit B-02: the list must hold every privilege this server knows on a table (PostgreSQL 17
+-- added MAINTAIN), so a privilege added by a future version makes this test fail.
+select set_eq(
+  $$ select p from priv $$,
+  $$ select distinct privilege_type from aclexplode(acldefault('r', 'postgres'::regrole)) $$,
+  'the privilege list covers every table privilege of this server, MAINTAIN included');
 
 -- RLS ---------------------------------------------------------------------------
 select is_empty(
@@ -141,9 +148,10 @@ select is(
   (select count(*)::int from pg_proc
    where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
                  'public.delete_row(text,uuid,integer,uuid)'::regprocedure,
-                 'private.touch_diary_day()'::regprocedure)
+                 'private.touch_diary_day()'::regprocedure,
+                 'private.before_insert()'::regprocedure)
      and prosecdef and coalesce(proconfig @> array['search_path=""'], false) and proowner = 'sync_writer'::regrole),
-  3, 'save_change, delete_row and touch_diary_day: security definer, empty search_path, owned by sync_writer');
+  4, 'save_change, delete_row, touch_diary_day and before_insert: security definer, empty search_path, owned by sync_writer');
 select set_eq(
   $$ select name || ':' || p from rel, priv where has_table_privilege('sync_writer', rel.oid, p) $$,
   $$ select t || ':' || p
@@ -157,8 +165,8 @@ select set_eq(
           unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
      union all
      select unnest(array['private.change_log:SELECT', 'public.change_log_view:SELECT',
-                         'private.sync_op:SELECT', 'private.sync_op:INSERT']) $$,
-  'sync_writer holds exactly: update on 13 tables, delete on 9, the ledger, and read-only history');
+                         'private.sync_op:SELECT', 'private.sync_op:INSERT', 'private.used_id:INSERT']) $$,
+  'sync_writer holds exactly: update on 13 tables, delete on 9, the ledger, insert-only used ids, and read-only history');
 
 select * from finish();
 rollback;

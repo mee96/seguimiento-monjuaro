@@ -5,7 +5,7 @@
 begin;
 \ir setup.inc
 
-select plan(10);
+select plan(11);
 
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
@@ -71,7 +71,7 @@ select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000f1',
 reset role;
 
 -- 8. Without the reuse guard, a deleted id can be inserted again.
-drop trigger reject_reused_id on public.diary_day;
+drop trigger before_insert on public.diary_day;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
 select lives_ok(
@@ -98,9 +98,17 @@ select isnt(
   (select count(*)::int from pg_proc
    where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
                  'public.delete_row(text,uuid,integer,uuid)'::regprocedure,
-                 'private.touch_diary_day()'::regprocedure)
+                 'private.touch_diary_day()'::regprocedure,
+                 'private.before_insert()'::regprocedure)
      and prosecdef and coalesce(proconfig @> array['search_path=""'], false) and proowner = 'sync_writer'::regrole),
-  3, 'search_path removed: the catalog probe no longer counts 3');
+  4, 'search_path removed: the catalog probe no longer counts 4');
+
+-- 11. A stray MAINTAIN grant (PostgreSQL 17) shows up in the privilege probe (audit B-02).
+grant maintain on public.diary_day to authenticated;
+select ok(
+  exists (select 1 from (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) v(p)
+          where p = 'MAINTAIN' and has_table_privilege('authenticated', 'public.diary_day', p)),
+  'MAINTAIN grant: effective privilege detected');
 
 select * from finish();
 rollback;

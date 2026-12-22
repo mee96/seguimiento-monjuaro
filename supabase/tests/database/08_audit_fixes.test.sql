@@ -4,7 +4,7 @@
 begin;
 \ir setup.inc
 
-select plan(61);
+select plan(68);
 
 create function pg_temp.ver(tbl text, row_id uuid)
 returns int
@@ -207,6 +207,42 @@ from unnest(array['public.measurement_value', 'public.measurement_session', 'pub
 order by n;
 
 reset role;
+
+-- Second check of the audit: lock order (migration 20261222140000). The concurrent cases
+-- are in supabase/tests/concurrency; these check the parts a single session can see.
+select is(
+  (select count(*)::int from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and t.tgname = 'before_insert'
+     and t.tgfoid = 'private.before_insert()'::regprocedure
+     and c.oid in (select unnest(array[
+       'public.profile', 'public.programme', 'public.prescription', 'public.planned_dose',
+       'public.administration', 'public.device', 'public.body_reading', 'public.measurement_zone',
+       'public.measurement_session', 'public.measurement_value', 'public.diary_day',
+       'public.diary_section', 'public.diary_symptom']::regclass[]))),
+  13, 'the insert guard runs before every insert on the 13 tables');
+select is_empty(
+  $$ select tgname from pg_trigger where tgname in ('reject_reused_id', 'lock_deleted_id') $$,
+  'the old advisory-lock triggers are gone, so a delete never waits for an id lock');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+set local role authenticated;
+insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e1', '2026-11-28');
+select throws_ok(
+  $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e1', '2026-11-29') $$,
+  '23505', 'duplicate key value violates unique constraint "diary_day_pkey"',
+  'inserting a live id again fails on its primary key, as before');
+select lives_ok(
+  $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e1', '2026-11-28') on conflict (id) do nothing $$,
+  'a retried insert of a live id with on conflict do nothing still does nothing');
+select throws_ok(
+  $$ select count(*) from private.used_id $$,
+  '42501', null, 'the list of used ids cannot be read through the Data API');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+select throws_ok(
+  $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
+  '42501', null, 'B without a TOTP cannot insert');
+reset role;
+select is((select count(*)::int from private.used_id where id = '90000000-0000-4000-8000-0000000000e2'), 0,
+  'a rejected insert leaves its id free');
 
 select * from finish();
 rollback;
