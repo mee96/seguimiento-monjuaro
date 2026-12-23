@@ -1,6 +1,6 @@
--- EVIDENCE MIGRATION: Delivery 1 constraints from technical proposal v2, revision 3
--- (sections 3.2 and 3.5; audit findings M-03 and B-01). Local stack and synthetic data
--- only. Not applied to the real project until the Product Owner approves the schema.
+-- Delivery 1 constraints from technical proposal v2, revision 3
+-- (sections 3.2 and 3.5; audit findings M-03 and B-01). Tested with synthetic data only.
+-- Applied to the real project only with the Product Owner's yes.
 -- New migration instead of editing the merged ones: migrations are never edited after merge.
 
 -- Every rule raises check_violation (23514) with a message that names the rule.

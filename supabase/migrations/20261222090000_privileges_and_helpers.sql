@@ -1,6 +1,6 @@
--- EVIDENCE MIGRATION for decisions P1, P2 and D8 (technical proposal v2, issue #20).
--- Runs only on the local Supabase stack with synthetic data. It is not an approved
--- schema and must not be applied to the real project until the Product Owner approves.
+-- Delivery 1 schema: decisions P1, P2 and D8 (technical proposal v2, issue #20).
+-- Tested on the local Supabase stack and in CI with synthetic data. It reaches the real
+-- project only through the reviewed apply script and the Product Owner's yes.
 
 -- P1: new objects created by `postgres` get no Data API grants. Every grant is explicit.
 alter default privileges for role postgres in schema public
