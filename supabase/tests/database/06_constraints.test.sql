@@ -3,7 +3,7 @@
 begin;
 \ir setup.inc
 
-select plan(29);
+select plan(42);
 
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
@@ -38,11 +38,16 @@ insert into public.administration (id, prescription_id, administered_at, adminis
   values ('30000000-0000-4000-8000-0000000000a4', '10000000-0000-4000-8000-0000000000a2', '2026-11-09 09:00+01', 'Europe/Madrid', 5, 99, 'thigh', 'left');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'a prescribed dose sent by the app is replaced by the prescription''s dose');
-select pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"prescribed_dose_mg": 7}');
+select is(pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"prescribed_dose_mg": 7}'), 'saved',
+  'precondition: the update itself is accepted');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'the stored prescribed dose cannot be changed by the app');
-select pg_temp.upd('prescription', '10000000-0000-4000-8000-0000000000a2', '{"dose_mg": 7.5}');
-select pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"notes": "synthetic note"}');
+select is(pg_temp.upd('prescription', '10000000-0000-4000-8000-0000000000a2', '{"dose_mg": 7.5}'), 'saved',
+  'precondition: the prescription is changed');
+select is((select dose_mg::text from public.prescription where id = '10000000-0000-4000-8000-0000000000a2'), '7.50',
+  'precondition: the prescription now has the new dose');
+select is(pg_temp.upd('administration', '30000000-0000-4000-8000-0000000000a4', '{"notes": "synthetic note"}'), 'saved',
+  'precondition: the administration is edited');
 select is((select prescribed_dose_mg::text from public.administration where id = '30000000-0000-4000-8000-0000000000a4'),
   '5.00', 'the prescribed dose keeps its value at the time of the administration');
 
@@ -52,6 +57,17 @@ select throws_ok(
      values ('30000000-0000-4000-8000-0000000000a5', '10000000-0000-4000-8000-0000000000a2', '2026-11-16 09:00+01', 'Europe/Madrid', 5, '   ', 'arm', 'left') $$,
   '23514', 'new row for relation "administration" violates check constraint "administration_dose_note_required"',
   'a blank reason for a different dose is rejected');
+select throws_ok(
+  format($$ insert into public.administration (id, prescription_id, administered_at, administered_tz, dose_mg, dose_note, site, side)
+            values (gen_random_uuid(), '10000000-0000-4000-8000-0000000000a2', '2026-11-16 09:00+01', 'Europe/Madrid', 5, %L, 'arm', 'left') $$, r),
+  '23514', 'new row for relation "administration" violates check constraint "administration_dose_note_required"',
+  'a reason made only of ' || label || ' is rejected')
+from (values (E'\t\n', 'a tab and a line break'), (E' \r\n\t ', 'mixed white space'), ('', 'an empty string')) v(r, label);
+select throws_ok(
+  $$ insert into public.administration (id, prescription_id, administered_at, administered_tz, dose_mg, site, side)
+     values (gen_random_uuid(), '10000000-0000-4000-8000-0000000000a2', '2026-11-16 09:00+01', 'Europe/Madrid', 5, 'arm', 'left') $$,
+  '23514', 'new row for relation "administration" violates check constraint "administration_dose_note_required"',
+  'no reason at all (null) for a different dose is rejected');
 select lives_ok(
   $$ insert into public.administration (id, prescription_id, administered_at, administered_tz, dose_mg, dose_note, site, side)
      values ('30000000-0000-4000-8000-0000000000a6', '10000000-0000-4000-8000-0000000000a2', '2026-11-16 09:00+01', 'Europe/Madrid', 5, 'Synthetic reason', 'arm', 'left') $$,
@@ -129,15 +145,16 @@ delete from public.administration; delete from public.planned_dose; delete from 
 delete from public.diary_day; delete from public.programme; delete from public.profile;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
 set local role authenticated;
-select pg_temp.seed_user('a1', 'a2');
-select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 4}');
-select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
+-- Fresh ids: the ids deleted above can no longer be reused (audit A-02).
+select pg_temp.seed_user('d1', 'd2');
+select is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000d1', '{"mood": 4}'), 'saved', 'precondition: A edits a day');
+select is(pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000d2'), 'deleted', 'precondition: A deletes a symptom');
 reset role;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
 set local role authenticated;
 select pg_temp.seed_user('c1', 'c2');
-select pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000c1', '{"mood": 2}');
-select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000c2');
+select is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000c1', '{"mood": 2}'), 'saved', 'precondition: B edits a day');
+select is(pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000c2'), 'deleted', 'precondition: B deletes a symptom');
 reset role;
 
 create function pg_temp.count_for(tbl text, uid uuid)
@@ -151,10 +168,23 @@ begin
 end;
 $$;
 
-create temp table counts_before as
-  select t, pg_temp.count_for(t, 'b0000000-0000-4000-8000-00000000000b') as n
-  from pg_temp.data_tables() t;
-select is((select count(*)::int from counts_before where n > 0), 13, 'B has rows in all 13 tables before the deletion');
+create function pg_temp.rows_of(uid uuid)
+returns table (t text, r jsonb)
+language plpgsql
+as $$
+declare tbl text;
+begin
+  foreach tbl in array (select array_agg(x) from pg_temp.data_tables() x) loop
+    return query execute format('select %L::text, to_jsonb(x) from %s x where x.user_id = %L', tbl, tbl, uid);
+  end loop;
+  return query select 'change_log'::text, to_jsonb(c) from private.change_log c where c.user_id = uid;
+end;
+$$;
+create temp table rows_before as select * from pg_temp.rows_of('b0000000-0000-4000-8000-00000000000b');
+select is((select count(distinct t)::int from rows_before where t <> 'change_log'), 13, 'B has rows in all 13 tables before the deletion');
+select is((select count(*)::int from pg_temp.data_tables() t
+           where pg_temp.count_for(t, 'a0000000-0000-4000-8000-00000000000a') > 0), 13,
+  'A has rows in all 13 tables before the deletion');
 select ok((select count(*) from private.change_log where user_id = 'a0000000-0000-4000-8000-00000000000a') > 0
       and (select count(*) from private.change_log where user_id = 'b0000000-0000-4000-8000-00000000000b') > 0,
   'both users have history before the deletion');
@@ -166,10 +196,10 @@ select is(
    where pg_temp.count_for(t, 'a0000000-0000-4000-8000-00000000000a') > 0)
   || (select array_agg('change_log'::text) from private.change_log where user_id = 'a0000000-0000-4000-8000-00000000000a'),
   null::text[], 'deleting A leaves no row of A in any table or in the history');
-select is_empty(
-  $$ select b.t from counts_before b
-     where b.n <> pg_temp.count_for(b.t, 'b0000000-0000-4000-8000-00000000000b') $$,
-  'B keeps every row in every table');
+select set_eq(
+  $$ select t, r from pg_temp.rows_of('b0000000-0000-4000-8000-00000000000b') $$,
+  $$ select t, r from rows_before $$,
+  'B keeps every row, with the same ids and content, in every table and in the history');
 select is((select count(*)::int from private.change_log where user_id = 'b0000000-0000-4000-8000-00000000000b'), 2,
   'B keeps her 2 history entries and the deletion of A adds none');
 

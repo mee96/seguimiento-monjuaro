@@ -6,7 +6,7 @@
 begin;
 \ir setup.inc
 
-select plan(25);
+select plan(26);
 
 -- Relations of every kind in the schemas we own (tables, partitioned tables, views,
 -- materialized views, foreign tables), and the privileges a role can hold on them.
@@ -15,15 +15,22 @@ create temp view rel as
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v', 'm', 'f');
 create temp view priv(p) as
-  values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER');
+  values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN');
+
+-- Audit B-02: the list must hold every privilege this server knows on a table (PostgreSQL 17
+-- added MAINTAIN), so a privilege added by a future version makes this test fail.
+select set_eq(
+  $$ select p from priv $$,
+  $$ select distinct privilege_type from aclexplode(acldefault('r', 'postgres'::regrole)) $$,
+  'the privilege list covers every table privilege of this server, MAINTAIN included');
 
 -- RLS ---------------------------------------------------------------------------
 select is_empty(
   $$ select name from rel where relkind in ('r', 'p')
      and not exists (select 1 from pg_class c where c.oid = rel.oid and c.relrowsecurity and c.relforcerowsecurity) $$,
   'every table in public and private has RLS enabled and forced');
-select is((select count(*)::int from pg_policies where policyname like '%\_require\_mfa'), 14,
-  'the restrictive MFA policy (aal2 + TOTP under 30 days) exists on the 13 tables and the history');
+select is((select count(*)::int from pg_policies where policyname like '%\_require\_mfa'), 15,
+  'the restrictive MFA policy (aal2 + TOTP under 30 days) exists on the 13 tables, the history and the operation ledger');
 select is_empty(
   $$ select tablename from pg_policies where policyname like '%\_require\_mfa' and permissive <> 'RESTRICTIVE' $$,
   'every MFA policy is restrictive');
@@ -136,15 +143,30 @@ select set_eq(
   $$ select r.rolname::text from pg_auth_members m join pg_roles r on r.oid = m.roleid where m.member = 'sync_writer'::regrole $$,
   array['authenticated'],
   'sync_writer is a member of authenticated only, so the same RLS policies apply to it');
-select ok(
-  (select bool_and(prosecdef and proconfig @> array['search_path=""'] and proowner = 'sync_writer'::regrole)
-   from pg_proc where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
-                              'public.delete_row(text,uuid,integer,uuid)'::regprocedure)),
-  'save_change and delete_row: security definer, empty search_path, owned by sync_writer');
-select is_empty(
-  $$ select name || ':' || p from rel, priv where has_table_privilege('sync_writer', rel.oid, p)
-     and p not in ('SELECT', 'INSERT', 'UPDATE', 'DELETE') $$,
-  'sync_writer holds no TRUNCATE, REFERENCES or TRIGGER');
+-- Audit B-02: a function whose proconfig is null must fail, so coalesce each one and require all three.
+select is(
+  (select count(*)::int from pg_proc
+   where oid in ('public.save_change(text,uuid,integer,uuid,jsonb)'::regprocedure,
+                 'public.delete_row(text,uuid,integer,uuid)'::regprocedure,
+                 'private.touch_diary_day()'::regprocedure,
+                 'private.check_insert()'::regprocedure)
+     and prosecdef and coalesce(proconfig @> array['search_path=""'], false) and proowner = 'sync_writer'::regrole),
+  4, 'save_change, delete_row, touch_diary_day and check_insert: security definer, empty search_path, owned by sync_writer');
+select set_eq(
+  $$ select name || ':' || p from rel, priv where has_table_privilege('sync_writer', rel.oid, p) $$,
+  $$ select t || ':' || p
+     from unnest(array['public.profile', 'public.programme', 'public.device', 'public.measurement_zone']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE']) p
+     union all
+     select t || ':' || p
+     from unnest(array['public.prescription', 'public.planned_dose', 'public.administration', 'public.body_reading',
+                       'public.measurement_session', 'public.measurement_value', 'public.diary_day',
+                       'public.diary_section', 'public.diary_symptom']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+     union all
+     select unnest(array['private.change_log:SELECT', 'public.change_log_view:SELECT',
+                         'private.sync_op:SELECT', 'private.sync_op:INSERT']) $$,
+  'sync_writer holds exactly: update on 13 tables, delete on 9, the ledger, and read-only history');
 
 select * from finish();
 rollback;

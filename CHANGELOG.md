@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - `.gitignore` blocks files that may hold personal data (spreadsheets, CSV/TSV, backups, dumps, photos) and Supabase CLI state; images only in `docs/screenshots/`, `frontend/src/assets/demo/` and `frontend/public/icons/`.
 - *Privacy guard* workflow on every push and pull request: file-type guard with its own tests, and gitleaks with Supabase-specific rules over the full history. Scope and limits in `docs/PRIVACY_GUARD.md`.
 
+### Fixed
+- Audit of PRs 29 and 31 (issue #36): deleting a diary day with an old version no longer removes sections or symptoms changed by another device; a deleted id cannot be reused by an old pending change; retries are recognised through a ledger of operations and a reused operation id is rejected; a dose reason made only of white space is rejected; the diary time zone test no longer depends on the hour (#35). Second check of those fixes: two deadlocks between concurrent writes are gone (the day is always locked before the row, and a deleted id is retired without a lock that a delete had to wait for), and the privilege tests include MAINTAIN. Limited check of those fixes: a section or symptom whose day is still being created is refused with the foreign key error instead of risking a third deadlock. Local test schema only.
+
 ### Added
 - `docs/MVP_SCOPE.md`: MVP scope in two deliveries (1 and 20 January 2027), including the first version of the wellbeing diary, record states and what stays out of scope.
 - Project scaffold from `mee96/project-template`.
