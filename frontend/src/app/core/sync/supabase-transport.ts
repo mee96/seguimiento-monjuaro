@@ -151,6 +151,28 @@ export class SupabaseTransport implements SyncTransport {
     return this.readByKey(table, { id });
   }
 
+  async list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
+    const client = await this.client();
+    if (!('from' in client)) {
+      return { ok: false, error: client };
+    }
+    let query = client.from(table).select('*');
+    for (const [column, value] of Object.entries(filter)) {
+      query =
+        value === null
+          ? query.is(column, null)
+          : query.eq(column, value as string | number | boolean);
+    }
+    const { data, error, status } = await query
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .abortSignal(this.signal());
+    if (error) {
+      return { ok: false, error: toError(error, status) };
+    }
+    return { ok: true, value: Array.isArray(data) ? data.filter(isObject) : [] };
+  }
+
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
     const client = await this.client();
     if (!('from' in client)) {
