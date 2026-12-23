@@ -1,11 +1,18 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The other three destinations share a placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
-on phones and tablets and a side rail from 1024 px. Diary examples stay local.
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. Only `/cuerpo` still uses the placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
+on phones and tablets and a side rail from 1024 px. Diary and treatment examples stay in memory and reset on reload.
+
+- The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
+  injection form and Tratamiento calendar and history. The form keeps the
+  actual instant and its IANA time zone separate from the planned calendar
+  date. Adding or editing an example never moves a planned date.
+- `src/app/shared/month-grid.ts` renders selectable days with caller-provided
+  labels and marks. It switches to a list when space is limited.
 
 - `/acceso` (lazy password, TOTP verification and two-device setup) and
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
-  `/cuerpo` and `/tratamiento`. Unknown paths resolve through the guarded home route.
+  `/registrar/inyeccion`, `/cuerpo` and `/tratamiento`. Unknown paths resolve through the guarded home route.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.

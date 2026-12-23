@@ -1,0 +1,115 @@
+app-screen-header {
+  --wave-opacity: 0.34;
+}
+.content {
+  max-width: 42rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin: auto;
+}
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+p {
+  color: var(--c-texto-2);
+}
+label,
+button {
+  font-weight: 700;
+}
+.choices,
+.time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: end;
+}
+.time {
+  align-items: center;
+  justify-content: space-between;
+}
+.time label {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.time:has(label) {
+  align-items: end;
+}
+.choices button {
+  flex: 1 1 auto;
+  padding: var(--space-8);
+  color: var(--c-noche);
+  background: var(--c-fondo);
+}
+.choices [aria-pressed='true'] {
+  background: var(--c-noche);
+  color: var(--c-lima);
+}
+.days button {
+  flex: 1 1 2.75rem;
+  padding-inline: 0;
+  text-transform: capitalize;
+}
+.days strong {
+  display: block;
+  font-size: 1.25rem;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  font: inherit;
+  font-weight: 500;
+  color: inherit;
+  background: white;
+  min-height: 3rem;
+  padding: var(--space-10);
+  border: 1px solid var(--c-texto-3);
+  border-radius: var(--radius-control);
+}
+select {
+  white-space: normal;
+}
+label input,
+label textarea {
+  margin-top: var(--space-6);
+}
+textarea {
+  resize: vertical;
+}
+[role='alert'] {
+  color: var(--c-noche);
+  font-weight: 700;
+  padding: var(--space-8);
+  background: var(--c-lavanda-suave);
+  border-radius: var(--space-8);
+}
+[aria-invalid='true'] {
+  border: 2px solid var(--c-morado);
+}
+dialog {
+  border: none;
+  border-radius: var(--radius-card);
+  color: var(--c-noche);
+  padding: var(--space-20);
+  max-width: min(90vw, 26rem);
+}
+dialog::backdrop {
+  background: rgb(36 28 64 / 0.65);
+}
+dialog button {
+  width: 100%;
+  margin-top: var(--space-16);
+}
+@media (width < 23rem) {
+  .content,
+  .card {
+    padding-inline: 3vw;
+  }
+  .choices button {
+    padding-inline: var(--space-4);
+  }
+}

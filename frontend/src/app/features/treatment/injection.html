@@ -1,0 +1,207 @@
+<app-screen-header
+  heading="Inyección"
+  texture="gradient"
+  [subtitle]="'Pauta: ' + prescribed + ' mg cada ' + rx.intervalDays + ' días'"
+/>
+@let d = draft();
+@let e = errors();
+<form class="content" novalidate (submit)="$event.preventDefault(); submit()">
+  <section class="card">
+    <h2>Día y hora en que te la pusiste</h2>
+    <div class="choices days">
+      @for (day of days; track day) {
+        <button
+          type="button"
+          [attr.aria-label]="label(day)"
+          [attr.aria-pressed]="!other() && d.day === day"
+          [attr.aria-invalid]="!!e.day && !other()"
+          (click)="other.set(false); patch({ day })"
+        >
+          {{ label(day, { weekday: 'short' }) }}<strong>{{ +day.slice(-2) }}</strong>
+        </button>
+      }
+    </div>
+    <button
+      type="button"
+      class="secondary"
+      [attr.aria-expanded]="other()"
+      (click)="other.set(true)"
+    >
+      Otra fecha
+    </button>
+    @if (other()) {
+      <label
+        >Fecha real<input
+          type="date"
+          #date
+          [value]="d.day"
+          [attr.aria-invalid]="!!e.day"
+          (input)="patch({ day: date.value })"
+      /></label>
+    }
+    @if (e.day) {
+      <p role="alert">{{ e.day }}</p>
+    }
+    <div class="time">
+      <label
+        >Hora<input
+          type="time"
+          #time
+          [value]="d.time"
+          [attr.aria-invalid]="!!e.time"
+          (input)="patch({ time: time.value })"
+      /></label>
+      <button type="button" class="secondary" (click)="now()">Ahora</button>
+    </div>
+    @if (e.time) {
+      <p role="alert">{{ e.time }}</p>
+    }
+    @if (repeated()) {
+      <div class="choices">
+        @for (
+          text of ['Primera vez (horario de verano)', 'Segunda vez (horario de invierno)'];
+          track text;
+          let i = $index
+        ) {
+          <button
+            type="button"
+            [attr.aria-pressed]="d.occurrence === i"
+            [attr.aria-invalid]="!!e.occurrence"
+            (click)="patch({ occurrence: i })"
+          >
+            {{ text }}
+          </button>
+        }
+      </div>
+      @if (e.occurrence) {
+        <p role="alert">{{ e.occurrence }}</p>
+      }
+    }
+    <p>
+      Si la registras tarde, pon el día y la hora reales. La fecha prevista se guarda aparte y no
+      cambia.
+    </p>
+  </section>
+  <section class="card">
+    <h2><label for="plan">Fecha prevista</label></h2>
+    <select
+      id="plan"
+      #plan
+      [attr.aria-invalid]="!!e.plannedDoseId"
+      (change)="patch({ plannedDoseId: plan.value || null })"
+    >
+      <option value="unset" disabled [selected]="!manual && !d.day">—</option>
+      <option value="" [selected]="!d.plannedDoseId && (manual || !!d.day)">
+        Sin fecha prevista
+      </option>
+      @for (p of plans; track p.id) {
+        <option [value]="p.id" [selected]="d.plannedDoseId === p.id">
+          {{ label(p.plannedOn, { dateStyle: 'medium' }) }}
+        </option>
+      }
+    </select>
+    @if (e.plannedDoseId) {
+      <p role="alert">{{ e.plannedDoseId }}</p>
+    }
+  </section>
+  <section class="card">
+    <h2>Dosis administrada</h2>
+    <div class="time">
+      <strong>La de tu pauta · {{ prescribed }} mg</strong>
+      <button
+        type="button"
+        class="secondary"
+        [attr.aria-expanded]="changing()"
+        (click)="changing.set(true)"
+      >
+        Cambiar
+      </button>
+    </div>
+    @if (changing()) {
+      <label
+        >Dosis (mg)<input
+          inputmode="decimal"
+          #dose
+          [value]="d.dose"
+          [attr.aria-invalid]="!!e.dose"
+          (input)="patch({ dose: dose.value })"
+      /></label>
+      @if (e.dose) {
+        <p role="alert">{{ e.dose }}</p>
+      }
+    }
+    @if (reason()) {
+      <label
+        >Motivo del cambio<textarea
+          #reasonField
+          rows="3"
+          [value]="d.doseNote"
+          [attr.aria-invalid]="!!e.doseNote"
+          (input)="patch({ doseNote: reasonField.value })"
+        ></textarea>
+      </label>
+      @if (e.doseNote) {
+        <p role="alert">{{ e.doseNote }}</p>
+      }
+    }
+    <p>Cámbiala solo si tu médico te ha indicado otra. La app no sugiere dosis.</p>
+  </section>
+  <section class="card">
+    <h2>Zona y lado</h2>
+    <div class="choices">
+      @for (site of siteKeys; track site) {
+        <button
+          type="button"
+          [attr.aria-pressed]="site === d.site"
+          [attr.aria-invalid]="!!e.site"
+          (click)="patch({ site })"
+        >
+          {{ sites[site] }}
+        </button>
+      }
+    </div>
+    @if (e.site) {
+      <p role="alert">{{ e.site }}</p>
+    }
+    <div class="choices">
+      @for (side of sideKeys; track side) {
+        <button
+          type="button"
+          [attr.aria-pressed]="side === d.side"
+          [attr.aria-invalid]="!!e.side"
+          (click)="patch({ side })"
+        >
+          Lado {{ sides[side] }}
+        </button>
+      }
+    </div>
+    @if (e.side) {
+      <p role="alert">{{ e.side }}</p>
+    }
+    @if (previous()) {
+      <p>{{ previous() }}</p>
+    }
+  </section>
+  <section class="card">
+    <h2><label for="notes">Observaciones (opcional)</label></h2>
+    <textarea
+      id="notes"
+      #notes
+      rows="3"
+      [value]="d.notes"
+      [attr.aria-invalid]="!!e.notes"
+      (input)="patch({ notes: notes.value })"
+    ></textarea>
+    @if (e.notes) {
+      <p role="alert">{{ e.notes }}</p>
+    }
+  </section>
+  <button type="submit">
+    {{ original ? 'Aplicar a los datos de ejemplo' : 'Añadir a los datos de ejemplo' }}
+  </button>
+</form>
+<dialog #leave aria-labelledby="warning" (cancel)="decide(false)">
+  <h2 id="warning">Se perderá lo que has escrito.</h2>
+  <button type="button" (click)="decide(false)">Seguir editando</button>
+  <button type="button" class="secondary" (click)="decide(true)">Salir sin añadir</button>
+</dialog>
