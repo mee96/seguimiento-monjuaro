@@ -1,0 +1,145 @@
+/** Tables the app writes through the outbox. Must match private.writable_table() on the server. */
+export const SYNC_TABLES = [
+  'profile',
+  'programme',
+  'prescription',
+  'planned_dose',
+  'administration',
+  'device',
+  'body_reading',
+  'measurement_zone',
+  'measurement_session',
+  'measurement_value',
+  'diary_day',
+  'diary_section',
+  'diary_symptom',
+] as const;
+
+export type SyncTable = (typeof SYNC_TABLES)[number];
+
+/** Tables whose rows belong to a diary day: a change to one of them bumps the day's version. */
+export const DAY_CHILD_TABLES: readonly SyncTable[] = ['diary_section', 'diary_symptom'];
+
+/**
+ * Columns of the unique rules other than the id, per table (user_id is implied by RLS). Used to
+ * find the server row when two devices created the same thing with different ids.
+ */
+export const NATURAL_KEYS: Partial<Record<SyncTable, readonly string[]>> = {
+  profile: [],
+  planned_dose: ['prescription_id', 'planned_on'],
+  administration: ['planned_dose_id'],
+  measurement_zone: ['name', 'side'],
+  measurement_session: ['measured_on'],
+  measurement_value: ['zone_id', 'measured_on'],
+  diary_day: ['local_date'],
+  diary_section: ['day_id', 'section'],
+  diary_symptom: ['day_id', 'category', 'kind'],
+};
+
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+export type JsonObject = Record<string, JsonValue>;
+
+export type OpKind = 'insert' | 'save' | 'delete';
+
+/**
+ * pending: waiting to be sent (now or after a backoff).
+ * failed: the server rejected it for a reason a retry will not fix. Kept and shown.
+ * conflict: the server row is not the one this change was made on. Kept until she chooses.
+ */
+export type EntryState = 'pending' | 'failed' | 'conflict';
+
+/**
+ * changed: the row changed on the server since this device read it.
+ * deleted: the row was deleted on the server (or is not visible with a valid session).
+ * duplicate: another device created the same thing (same date, slot…) with another id.
+ */
+export type ConflictType = 'changed' | 'deleted' | 'duplicate';
+
+export interface SyncConflictInfo {
+  readonly type: ConflictType;
+  /** The server row as read when the conflict was detected; null when there is none. */
+  readonly serverRow: JsonObject | null;
+  readonly detectedAt: number;
+}
+
+export interface OutboxEntry {
+  /** Operation id, created once and sent on every retry. */
+  readonly opId: string;
+  /** Creation order on this device. */
+  readonly seq: number;
+  readonly userId: string;
+  readonly kind: OpKind;
+  readonly table: SyncTable;
+  readonly rowId: string;
+  /** Version this change was made on. null for an insert. */
+  readonly baseVersion: number | null;
+  /** Full row for an insert, changed columns for a save, null for a delete. */
+  readonly payload: JsonObject | null;
+  /** Diary day of a section or symptom. */
+  readonly dayId: string | null;
+  readonly createdAt: number;
+  readonly attempts: number;
+  readonly nextAttemptAt: number;
+  readonly state: EntryState;
+  /** An error code (SQLSTATE or HTTP status) only, never values. */
+  readonly lastError: string | null;
+  readonly conflict: SyncConflictInfo | null;
+}
+
+/** Why sending is paused. Several can hold at once. */
+export type PauseReason = 'needs-totp' | 'needs-sign-in' | 'locked' | 'signing-out';
+
+export interface SyncState {
+  readonly pending: number;
+  readonly failed: number;
+  readonly conflicts: number;
+  readonly paused: readonly PauseReason[];
+  /** createdAt of the oldest entry not yet confirmed, or null. */
+  readonly oldestPendingAt: number | null;
+  /** true only when nothing is left: no pending, failed or conflicting entry. */
+  readonly complete: boolean;
+}
+
+export const EMPTY_SYNC_STATE: SyncState = {
+  pending: 0,
+  failed: 0,
+  conflicts: 0,
+  paused: [],
+  oldestPendingAt: null,
+  complete: true,
+};
+
+/** What the sign-out screen may show: never values. */
+export interface PendingSummaryItem {
+  readonly opId: string;
+  readonly table: SyncTable;
+  readonly kind: OpKind;
+  readonly createdAt: number;
+  readonly state: EntryState;
+}
+
+export interface SyncConflict {
+  readonly opId: string;
+  readonly table: SyncTable;
+  readonly kind: OpKind;
+  readonly rowId: string;
+  readonly type: ConflictType;
+  /** The change kept on this device. */
+  readonly local: JsonObject | null;
+  readonly server: JsonObject | null;
+}
+
+/** A row the server confirmed, for the screens to refresh what they show. null row: deleted. */
+export interface ConfirmedChange {
+  readonly table: SyncTable;
+  readonly rowId: string;
+  readonly row: JsonObject | null;
+}
+
+export class SyncError extends Error {
+  constructor(readonly code: 'not-found' | 'not-a-conflict' | 'cannot-keep-mine' | 'closed') {
+    super(code);
+    this.name = 'SyncError';
+  }
+}

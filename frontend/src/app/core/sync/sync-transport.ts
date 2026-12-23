@@ -1,0 +1,50 @@
+import { JsonObject, SyncTable } from './sync-types';
+
+export interface ParentRef {
+  readonly table: 'diary_day';
+  readonly id: string;
+  readonly version: number;
+}
+
+/** What save_change and delete_row return (P8). */
+export interface WriteResponse {
+  readonly status: 'saved' | 'applied' | 'deleted' | 'gone' | 'conflict' | 'not_found';
+  readonly row: JsonObject | null;
+  readonly parent: ParentRef | null;
+}
+
+/**
+ * A failed request. httpStatus 0 means no answer (no network, timeout). code is the SQLSTATE
+ * or PostgREST code. message is only read to tell the 23505 causes apart: never log or store it.
+ */
+export interface TransportError {
+  readonly httpStatus: number;
+  readonly code: string | null;
+  readonly message: string | null;
+}
+
+export type TransportResult<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: TransportError };
+
+/** The calls the sync engine makes. One implementation talks to Supabase; tests use a fake. */
+export interface SyncTransport {
+  /** Direct insert with the client id. value is the new row. */
+  insert(table: SyncTable, row: JsonObject): Promise<TransportResult<JsonObject | null>>;
+  save(
+    table: SyncTable,
+    id: string,
+    baseVersion: number,
+    opId: string,
+    changes: JsonObject,
+  ): Promise<TransportResult<WriteResponse>>;
+  remove(
+    table: SyncTable,
+    id: string,
+    baseVersion: number,
+    opId: string,
+  ): Promise<TransportResult<WriteResponse>>;
+  /** The row with this id, or null when none is visible. */
+  readById(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
+  /** The row matching every column of key, or null. */
+  readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>>;
+}
