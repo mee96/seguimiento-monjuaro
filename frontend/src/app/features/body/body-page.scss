@@ -25,16 +25,11 @@ section {
 h3 {
   font-size: 1.5rem;
 }
-.details,
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
   align-items: center;
-  justify-content: space-between;
-}
-.tags {
-  justify-content: start;
 }
 small {
   padding: var(--space-4) var(--space-10);
@@ -47,7 +42,10 @@ small {
   border-radius: var(--radius-control);
   padding: var(--space-12);
 }
-section + section {
+article button {
+  justify-self: start;
+}
+article section + section {
   border-top: 1px solid var(--c-lavanda);
   padding-top: var(--space-12);
 }
@@ -55,5 +53,24 @@ section + section {
   .content,
   .card {
     padding-inline: 3vw;
+  }
+}
+
+.stack,
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  align-content: start;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  @container (min-width:44rem) {
+    .content {
+      max-width: 72rem;
+    }
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }

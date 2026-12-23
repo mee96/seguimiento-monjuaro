@@ -1,99 +1,103 @@
 <app-screen-header heading="Peso" texture="gradient" subtitle="Datos de ejemplo" />
 @let d = fields(); @let e = errors(); @let w = value();
 <form class="content" novalidate (submit)="$event.preventDefault(); submit()">
-  <section class="card">
-    <h2>Día y hora del pesaje</h2>
-    <app-moment [fields]="d" [zone]="zone" [errors]="e" (changed)="patch($event)" />
-  </section>
-  <section class="card">
-    <h2>Tipo de pesaje</h2>
-    <div class="choices">
-      @for (option of methodKeys; track option) {
-        <button
-          type="button"
-          [attr.aria-pressed]="d.method === option"
-          [attr.aria-invalid]="!!e.method"
-          (click)="patch({ method: option })"
-        >
-          {{ methods[option] }}
-        </button>
-      }
-    </div>
-    @if (e.method) {
-      <p role="alert">{{ e.method }}</p>
-    }
-  </section>
-  <section class="card">
-    <h2>Báscula</h2>
-    <div class="choices">
-      @for (option of scaleKeys; track option) {
-        <button
-          type="button"
-          [attr.aria-pressed]="d.scale === option"
-          [attr.aria-invalid]="!!e.scale"
-          (click)="patch({ scale: option })"
-        >
-          {{ scales[option] }}
-        </button>
-      }
-    </div>
-    @if (e.scale) {
-      <p role="alert">{{ e.scale }}</p>
-    }
-  </section>
-  <section class="card">
-    <h2><label for="weight">Peso (kg)</label></h2>
-    <input
-      id="weight"
-      #field
-      inputmode="decimal"
-      [value]="d.weightKg"
-      [attr.aria-invalid]="!!e.weightKg"
-      (input)="patch({ weightKg: field.value })"
-    />
-    @if (e.weightKg) {
-      <p role="alert">{{ e.weightKg }}</p>
-    }
-    <div class="choices">
-      <button type="button" [disabled]="w === null || w < 30.1" (click)="step(-10)">
-        Bajar 0,1 kg
-      </button>
-      <button type="button" [disabled]="w === null || w > 249.9" (click)="step(10)">
-        Subir 0,1 kg
-      </button>
-    </div>
-    @if (previous(); as prev) {
-      <p>Anterior: {{ kg(prev.weightKg) }} el {{ dateOf(prev, zone) }}.</p>
-    }
-    @if (store.firsts()[0]; as base) {
-      <p>Línea base: {{ kg(base.weightKg) }} el {{ dateOf(base, zone) }}.</p>
-    }
-  </section>
-  @if (d.method === 'bia') {
+  <div class="stack">
     <section class="card">
-      <h2>Datos de la bioimpedancia</h2>
-      <p>Son estimaciones de la báscula. Copia los valores tal como salen en el ticket.</p>
-      <div class="estimates">
-        @for (f of estimates; track f.key) {
-          <div>
-            <label
-              >{{ f.name }} ({{ f.unit }})<input
-                #number
-                inputmode="decimal"
-                [value]="d[f.key]"
-                [attr.aria-invalid]="!!e[f.key]"
-                (input)="estimate(f.key, number.value)"
-            /></label>
-            @if (e[f.key]) {
-              <p role="alert">{{ e[f.key] }}</p>
-            }
-          </div>
+      <h2>Día y hora del pesaje</h2>
+      <app-moment [fields]="d" [zone]="zone" [errors]="e" (changed)="patch($event)" />
+    </section>
+    <section class="card">
+      <h2>Tipo de pesaje</h2>
+      <div class="choices">
+        @for (option of methodKeys; track option) {
+          <button
+            type="button"
+            [attr.aria-pressed]="d.method === option"
+            [attr.aria-invalid]="!!e.method"
+            (click)="patch({ method: option })"
+          >
+            {{ methods[option] }}
+          </button>
         }
       </div>
+      @if (e.method) {
+        <p role="alert">{{ e.method }}</p>
+      }
     </section>
-  } @else if (d.method === 'weight_only') {
-    <p role="status">Los datos de bioimpedancia no se incluirán.</p>
-  }
+    <section class="card">
+      <h2>Báscula</h2>
+      <div class="choices">
+        @for (option of scaleKeys; track option) {
+          <button
+            type="button"
+            [attr.aria-pressed]="d.scale === option"
+            [attr.aria-invalid]="!!e.scale"
+            (click)="patch({ scale: option })"
+          >
+            {{ scales[option] }}
+          </button>
+        }
+      </div>
+      @if (e.scale) {
+        <p role="alert">{{ e.scale }}</p>
+      }
+    </section>
+  </div>
+  <div class="stack">
+    <section class="card">
+      <h2><label for="weight">Peso (kg)</label></h2>
+      <input
+        id="weight"
+        #field
+        inputmode="decimal"
+        [value]="d.weightKg"
+        [attr.aria-invalid]="!!e.weightKg"
+        (input)="patch({ weightKg: field.value })"
+      />
+      @if (e.weightKg) {
+        <p role="alert">{{ e.weightKg }}</p>
+      }
+      <div class="choices">
+        <button type="button" [disabled]="w === null || w < 30.1" (click)="step(-10)">
+          Bajar 0,1 kg
+        </button>
+        <button type="button" [disabled]="w === null || w > 249.9" (click)="step(10)">
+          Subir 0,1 kg
+        </button>
+      </div>
+      @if (previous(); as prev) {
+        <p>Anterior: {{ kg(prev.weightKg) }} el {{ dateOf(prev, zone) }}.</p>
+      }
+      @if (store.firsts()[0]; as base) {
+        <p>Línea base: {{ kg(base.weightKg) }} el {{ dateOf(base, zone) }}.</p>
+      }
+    </section>
+    @if (d.method === 'bia') {
+      <section class="card">
+        <h2>Datos de la bioimpedancia</h2>
+        <p>Son estimaciones de la báscula. Copia los valores tal como salen en el ticket.</p>
+        <div class="estimates">
+          @for (f of estimates; track f.key) {
+            <div>
+              <label
+                >{{ f.name }} ({{ f.unit }})<input
+                  #number
+                  inputmode="decimal"
+                  [value]="d[f.key]"
+                  [attr.aria-invalid]="!!e[f.key]"
+                  (input)="estimate(f.key, number.value)"
+              /></label>
+              @if (e[f.key]) {
+                <p role="alert">{{ e[f.key] }}</p>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    } @else if (d.method === 'weight_only') {
+      <p role="status">Los datos de bioimpedancia no se incluirán.</p>
+    }
+  </div>
   <section class="card">
     <label class="toggle"
       ><input

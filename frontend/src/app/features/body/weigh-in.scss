@@ -43,3 +43,25 @@
 .choices button:disabled {
   background: transparent;
 }
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  align-content: start;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  @container (min-width:44rem) {
+    .content {
+      max-width: 72rem;
+    }
+    form.content {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    button[type='submit'] {
+      grid-column: 1/-1;
+    }
+  }
+}
