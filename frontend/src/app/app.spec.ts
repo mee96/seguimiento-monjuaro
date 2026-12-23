@@ -42,7 +42,7 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
-      { provide: SUPABASE_CLIENT, useValue: fake.client },
+      { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => now },
     ],
@@ -75,7 +75,20 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
     await stable();
     return app;
   }
-  return { app, router, session, store, fake, button, input, open, stable, fixture, finishLoading };
+  return {
+    app,
+    router,
+    session,
+    store,
+    fake,
+    button,
+    input,
+    open,
+    stable,
+    fixture,
+    // The client loads asynchronously, so the first read starts after setup returns.
+    finishLoading: () => finishLoading?.(),
+  };
 }
 
 function render(url: string) {
@@ -149,7 +162,7 @@ describe('Route protection', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(app.querySelector('router-outlet + *')).toBeNull();
       expect(session.state).toBe('loading');
-      finishLoading?.();
+      finishLoading();
       await navigation;
       expect(router.url).toBe('/acceso');
     },

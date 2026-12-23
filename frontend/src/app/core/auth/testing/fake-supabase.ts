@@ -1,4 +1,4 @@
-import { SupabaseClient } from '@supabase/supabase-js';
+import { AuthRetryableFetchError, SupabaseClient } from '@supabase/supabase-js';
 import { MemoryStore } from '../../supabase/session-storage';
 import { SESSION_STORAGE_KEY } from '../../supabase/supabase-config';
 
@@ -17,6 +17,27 @@ export interface FakeAuthState {
   signOutThrows: boolean;
   factors: { id: string; friendly_name?: string }[];
   unverified: { id: string; friendly_name?: string; factor_type: string; status: string }[];
+  /** No network and an expired access token: the client cannot refresh it. */
+  offline: boolean;
+  /** The refresh token was refused by the server (for example after a global sign-out). */
+  refreshRefused: unknown;
+}
+
+/**
+ * Writes a stored session like the one supabase-js keeps, with an invented, unsigned token
+ * that carries only the claims the offline check reads.
+ */
+export function storeFakeSession(
+  store: MemoryStore,
+  claims: { aal: string; amr: (FakeMethod | string)[] },
+): void {
+  const b64 = (o: object) =>
+    btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const token = `${b64({ alg: 'none' })}.${b64({ sub: 'synthetic-user', ...claims })}.`;
+  store.setItem(
+    SESSION_STORAGE_KEY,
+    JSON.stringify({ access_token: token, refresh_token: 'synthetic', expires_at: 1 }),
+  );
 }
 
 /** A stand-in for supabase.auth with only the calls the session service makes. */
@@ -31,6 +52,8 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
     signOutThrows: false,
     factors: [],
     unverified: [],
+    offline: false,
+    refreshRefused: null,
     ...initial,
   };
   const calls: string[] = [];
@@ -41,6 +64,15 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
       return { data: { subscription: { unsubscribe: () => (listener = null) } } };
     },
     async getSession() {
+      if (state.offline) {
+        return {
+          data: { session: null },
+          error: new AuthRetryableFetchError('Failed to fetch', 0),
+        };
+      }
+      if (state.refreshRefused) {
+        return { data: { session: null }, error: state.refreshRefused };
+      }
       return { data: { session: state.hasSession ? { access_token: 'fake' } : null }, error: null };
     },
     async signInWithPassword(params: { email: string; password: string }) {
