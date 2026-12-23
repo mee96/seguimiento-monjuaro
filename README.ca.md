@@ -44,7 +44,7 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
 | CI | ✅ Frontend: lint, compilació i proves. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
-| Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable, pantalles d'accés i la pantalla del diari amb dades d'exemple. Les altres pantalles són provisionals. Encara sense PWA ni dades desades ([#6](../../issues/6)) |
+| Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable, pantalles d'accés, i les pantalles del diari, d'injecció i del calendari del tractament amb dades d'exemple. Inici és mínima i Cos, provisional. Encara sense PWA ni dades desades ([#6](../../issues/6)) |
 | Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | 🧪 Evidència només en un entorn local: migracions i proves d'assaig a `supabase/` amb dades sintètiques. Esquema sense aprovar; res aplicat al projecte real ([#3](../../issues/3), [#5](../../issues/5)) |
 | Accés amb dos factors TOTP | 🧪 Lògica de sessió, pantalles d'accés i rutes protegides, provades només amb dades sintètiques. Sense provar contra el projecte real. Encara sense bloqueig local ni gestió de codis ([#4](../../issues/4)) |

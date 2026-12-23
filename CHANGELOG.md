@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Sign-in screens (#44): password, TOTP code and set-up of two codes. Every route except `/acceso` and `/estilos` is protected. Tested against a simulated server, not against the real project.
 - Session logic (#33): Supabase client, session states, 30-day TOTP limit and route guards. The session is kept in memory on a computer and on the device only in the installed phone app.
 - Diary screen (#41) with example data: seven sections and a rolling week. Nothing is saved yet.
+- Injection screens (#45) with example data: Registrar menu, injection form, and treatment calendar and history. Real and planned dates are kept apart. Nothing is saved yet.
+- Offline session (#48): the app keeps a valid session when there is no network, within the 30-day limit, and loads the Supabase client on demand.
 - Frontend environment file (#28): `set-env.mjs` accepts only public values and runs before each start, build and watch.
 - Versioned writes (decision P8): users can no longer update or delete rows directly; `save_change` and `delete_row` require the base version, report conflicts with the server row and recognise retries. Local test schema only; the app must use them.
 - Delivery 1 constraints in the local test schema (proposal revision 3, 3.2 and 3.5): an administration can only cover a planned date of its own prescription, the prescribed dose is copied by the server, a different dose needs a non-blank reason, no administration more than 5 minutes ahead, valid time zone, one active programme, no diary date in the future. Tested with a full account deletion that leaves a second user intact. Not applied to the real project.
