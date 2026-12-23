@@ -1,6 +1,6 @@
--- EVIDENCE MIGRATION: decision P8 (approved), technical proposal 7.2, audit finding A-02.
+-- Decision P8 (approved), technical proposal 7.2, audit finding A-02.
 -- The server, not the app, guarantees D4: no update or delete without the base version.
--- Local stack and synthetic data only. Not applied to the real project until approved.
+-- Tested with synthetic data only. Applied to the real project only with the Product Owner's yes.
 
 -- 1. Users can no longer update or delete data rows directly.
 do $$

@@ -24,6 +24,18 @@ supabase stop
 
 The keys printed by `supabase status` belong to the local stack only. Never copy them into a file.
 
+### HTTP tests against the real project
+
+Only after the schema is applied there with the Product Owner's yes, and only with synthetic users. Public sign-up is closed on the real project, so create two users in the dashboard (Authentication, "Auto confirm", `@example.test` addresses, passwords from a password manager). The tests refuse any other URL than `*.supabase.co`, refuse addresses that are not `@example.test`, check that public sign-up is closed (check 1), and remove the TOTP factors they enrol at the end. Deleting the two users afterwards removes their rows and history.
+
+```bash
+SUPABASE_TARGET=real-project SUPABASE_URL=https://<ref>.supabase.co SUPABASE_ANON_KEY=<publishable key> \
+TEST_USER_A_EMAIL=... TEST_USER_A_PASSWORD=... TEST_USER_B_EMAIL=... TEST_USER_B_PASSWORD=... \
+node --test supabase/tests/api/*.test.mjs
+```
+
+Type the passwords in your own terminal only. Never put them in a file, a chat or the repository.
+
 ## What the tests cover
 
 **Partial** means the tests prove what the second column says and nothing more. No check here is complete until the rest has been proven too, and none of it replaces the security gate before real data.

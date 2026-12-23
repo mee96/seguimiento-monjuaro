@@ -1,25 +1,46 @@
-// End-to-end tests against the LOCAL Supabase stack (Auth + Data API).
+// End-to-end tests against the local Supabase stack (Auth + Data API), or, only when asked
+// for explicitly, against the real project with two synthetic users created beforehand.
 // Evidence for checks 2a, 5, 6 and decision P8 over HTTP (2a and 5 on diary_day with a positive control; 6 on all 13 tables and the history) and for decision P2 (option A):
 // how the real Auth server sets the TOTP timestamp in the `amr` claim.
-// Synthetic users only; nothing here can reach the real project.
+// Synthetic users only.
 //
-// Run: SUPABASE_URL=... SUPABASE_ANON_KEY=... node --test supabase/tests/api/*.test.mjs
+// Local run: SUPABASE_URL=... SUPABASE_ANON_KEY=... node --test supabase/tests/api/*.test.mjs
 // (CI reads both values from `supabase status -o env`; no key is stored in the repo.)
+//
+// Real project run: also set SUPABASE_TARGET=real-project and TEST_USER_A_EMAIL,
+// TEST_USER_A_PASSWORD, TEST_USER_B_EMAIL and TEST_USER_B_PASSWORD for two users created in
+// the dashboard with "Auto confirm" and an @example.test address. Public sign-up is closed
+// there, so the users cannot be created over the API. Each run enrols one TOTP factor per user
+// and removes it at the end; if a run stops half way, remove the factors in the dashboard.
+// The rows the tests write stay until the users are deleted, which also deletes their history.
 
-import { test, before } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 
 const URL_BASE = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const REAL = process.env.SUPABASE_TARGET === 'real-project';
 
 if (!URL_BASE || !ANON_KEY) {
   throw new Error('Set SUPABASE_URL and SUPABASE_ANON_KEY from `supabase status -o env`.');
 }
 const host = new URL(URL_BASE).hostname;
-if (host !== '127.0.0.1' && host !== 'localhost') {
-  throw new Error(`Refusing to run against ${host}: these tests only run on the local stack.`);
+if (!REAL && host !== '127.0.0.1' && host !== 'localhost') {
+  throw new Error(`Refusing to run against ${host}: set SUPABASE_TARGET=real-project to test the real project.`);
 }
+if (REAL && !host.endsWith('.supabase.co')) {
+  throw new Error(`SUPABASE_TARGET=real-project expects a *.supabase.co URL, got ${host}.`);
+}
+const preCreated = (name) => {
+  const email = process.env[`TEST_USER_${name}_EMAIL`];
+  const password = process.env[`TEST_USER_${name}_PASSWORD`];
+  if (!email || !password) throw new Error(`Set TEST_USER_${name}_EMAIL and TEST_USER_${name}_PASSWORD.`);
+  if (!email.endsWith('@example.test')) {
+    throw new Error(`TEST_USER_${name}_EMAIL must be a synthetic @example.test address.`);
+  }
+  return { email, password };
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,8 +96,16 @@ async function signUpAndSignIn() {
   const password = `Synthetic-${randomUUID()}`;
   const signup = await call('/auth/v1/signup', { method: 'POST', body: { email, password } });
   assert.equal(signup.status, 200, `local sign-up failed: ${JSON.stringify(signup.json)}`);
+  return signIn(email, password);
+}
+
+// On the real project the users exist already. A verified factor left by an earlier run
+// would stop this run from enrolling a new one, so the run says so instead of failing later.
+async function signIn(email, password) {
   const login = await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
-  assert.equal(login.status, 200);
+  assert.equal(login.status, 200, `sign-in failed with status ${login.status}`);
+  const left = (login.json.user.factors ?? []).filter((f) => f.status === 'verified');
+  assert.equal(left.length, 0, 'the user still has a TOTP factor from an earlier run: remove it in the dashboard');
   return { userId: login.json.user.id, aal1: login.json.access_token, refresh: login.json.refresh_token };
 }
 
@@ -109,19 +138,51 @@ const insertDay = (token, id, date) =>
 let a;
 let b;
 const dayA = randomUUID();
+// Each run takes its own block of 6 past dates, picked by the minute it starts, so runs with
+// the same users do not hit the rule of one day per date unless they start exactly a
+// multiple of 7000 minutes (about 4.9 days) apart.
+const runStart = Date.UTC(1900, 0, 1) + (Math.floor(Date.now() / 60_000) % 7000) * 6 * 86_400_000;
+const date = (n) => new Date(runStart + n * 86_400_000).toISOString().slice(0, 10);
 
 before(async () => {
-  a = await signUpAndSignIn();
-  b = await signUpAndSignIn();
+  if (REAL) {
+    const [ua, ub] = [preCreated('A'), preCreated('B')];
+    a = await signIn(ua.email, ua.password);
+    b = await signIn(ub.email, ub.password);
+  } else {
+    a = await signUpAndSignIn();
+    b = await signUpAndSignIn();
+  }
+});
+
+// Removes the factors this run enrolled and ends the sessions.
+after(async () => {
+  for (const user of [a, b]) {
+    if (!user?.factorId || !user.aal2) continue;
+    const res = await call(`/auth/v1/factors/${user.factorId}`, { method: 'DELETE', token: user.aal2 });
+    if (res.status !== 200) console.log(`could not remove a TOTP factor (status ${res.status}): remove it in the dashboard`);
+    await call('/auth/v1/logout', { method: 'POST', token: user.aal2 });
+  }
+});
+
+test('public sign-up is closed on the real project (check 1)', { skip: !REAL && 'local stack only' }, async () => {
+  const signup = await call('/auth/v1/signup', {
+    method: 'POST', body: { email: `synthetic-${randomUUID()}@example.test`, password: `Synthetic-${randomUUID()}` },
+  });
+  // Auth checks this setting before anything else, so no other error (a rate limit, an
+  // address it does not accept) can pass for a closed sign-up.
+  // Only the status and the error code are printed: an open sign-up would return tokens.
+  assert.equal(signup.status, 422, `expected 422, got ${signup.status} (${signup.json?.error_code ?? 'no error code'})`);
+  assert.equal(signup.json?.error_code, 'signup_disabled', `expected signup_disabled, got ${signup.json?.error_code}`);
 });
 
 test('after TOTP the session is aal2 and the owner can write and read', async () => {
   Object.assign(a, await enrolAndVerify(a.aal1));
   assert.equal(claims(a.aal2).aal, 'aal2');
   assert.ok(totpTimestamp(a.aal2), 'the token carries a totp entry in amr');
-  const write = await insertDay(a.aal2, dayA, '2026-11-02');
+  const write = await insertDay(a.aal2, dayA, date(0));
   assert.equal(write.status, 201, JSON.stringify(write.json));
-  const read = await call('/rest/v1/diary_day?select=id', { token: a.aal2 });
+  const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal2 });
   assert.deepEqual(read.json, [{ id: dayA }]);
 });
 
@@ -132,7 +193,7 @@ test('a password-only session (aal1) reads nothing and cannot write, although th
   const read = await call(`/rest/v1/diary_day?select=id&id=eq.${dayA}`, { token: a.aal1 });
   assert.equal(read.status, 200);
   assert.deepEqual(read.json, []);
-  const write = await insertDay(a.aal1, randomUUID(), '2026-11-03');
+  const write = await insertDay(a.aal1, randomUUID(), date(1));
   assert.ok([401, 403].includes(write.status), `expected 401/403, got ${write.status}`);
 });
 
@@ -155,7 +216,7 @@ test('another user with aal2 cannot read or change the first user\'s rows (check
   });
   assert.equal(rpc.status, 200, JSON.stringify(rpc.json));
   assert.equal(rpc.json.status, 'not_found');
-  const stillThere = await call('/rest/v1/diary_day?select=mood', { token: a.aal2 });
+  const stillThere = await call(`/rest/v1/diary_day?select=mood&id=eq.${dayA}`, { token: a.aal2 });
   assert.deepEqual(stillThere.json, [{ mood: 3 }]);
 });
 
@@ -176,7 +237,7 @@ test('P8 over HTTP: the owner saves with the base version, a stale version is a 
 
 test('P8 over HTTP: two devices at the same time, only one wins and nothing is overwritten (audit M-03)', async () => {
   const day = randomUUID();
-  assert.equal((await insertDay(a.aal2, day, '2026-11-12')).status, 201);
+  assert.equal((await insertDay(a.aal2, day, date(2))).status, 201);
   const send = (mood) => call('/rest/v1/rpc/save_change', {
     method: 'POST', token: a.aal2,
     body: { table_name: 'diary_day', id: day, base_version: 1, op_id: randomUUID(), changes: { mood } },
@@ -191,7 +252,7 @@ test('P8 over HTTP: two devices at the same time, only one wins and nothing is o
 
 test('P8 over HTTP: the same operation sent twice at the same time is applied once', async () => {
   const day = randomUUID();
-  assert.equal((await insertDay(a.aal2, day, '2026-11-13')).status, 201);
+  assert.equal((await insertDay(a.aal2, day, date(3))).status, 201);
   const op = randomUUID();
   const send = () => call('/rest/v1/rpc/save_change', {
     method: 'POST', token: a.aal2,
@@ -206,7 +267,7 @@ test('P8 over HTTP: the same operation sent twice at the same time is applied on
 
 test('P8 over HTTP: delete_row with a stale version, the right one, a retry and another user', async () => {
   const day = randomUUID();
-  assert.equal((await insertDay(a.aal2, day, '2026-11-14')).status, 201);
+  assert.equal((await insertDay(a.aal2, day, date(4))).status, 201);
   const del = (token, base, op = randomUUID()) => call('/rest/v1/rpc/delete_row', {
     method: 'POST', token, body: { table_name: 'diary_day', id: day, base_version: base, op_id: op },
   });
@@ -216,7 +277,7 @@ test('P8 over HTTP: delete_row with a stale version, the right one, a retry and 
   assert.equal((await del(a.aal2, 1, op)).json.status, 'deleted');
   assert.equal((await del(a.aal2, 1, op)).json.status, 'applied', 'the same delete again is applied, not gone');
   assert.equal((await del(a.aal2, 1)).json.status, 'gone', 'another device deleting it afterwards gets gone');
-  const again = await insertDay(a.aal2, day, '2026-11-15');
+  const again = await insertDay(a.aal2, day, date(5));
   assert.equal(again.status, 409, `re-creating a deleted id: expected 409, got ${again.status}`);
 });
 

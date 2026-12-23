@@ -1,5 +1,5 @@
--- EVIDENCE MIGRATION: Delivery 1 tables from technical proposal v2 (issue #20).
--- Local stack and synthetic data only. Not an approved schema.
+-- Delivery 1 tables from technical proposal v2 (issue #20).
+-- Tested with synthetic data only. Applied to the real project only with the Product Owner's yes.
 -- Conventions: client-generated uuid ids, user_id defaults to auth.uid(),
 -- unique (id, user_id) on every parent, composite foreign keys (D3),
 -- `on delete no action` between data tables, cascade only from auth.users.

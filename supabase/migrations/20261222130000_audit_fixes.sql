@@ -1,5 +1,5 @@
--- EVIDENCE MIGRATION: fixes from the independent audit of PRs 29 and 31 (A-01, A-02, M-01, M-02).
--- Local stack and synthetic data only. Not applied to the real project until approved.
+-- Fixes from the independent audit of PRs 29 and 31 (A-01, A-02, M-01, M-02).
+-- Tested with synthetic data only. Applied to the real project only with the Product Owner's yes.
 -- Merged migrations stay as they are; every change is made here.
 
 -- M-02: a different dose needs a reason with at least one character that is not white space.
