@@ -2,7 +2,7 @@
 
 Database and security for the app, managed with the [Supabase CLI](https://supabase.com/docs/guides/local-development).
 
-> **Evidence only.** The migrations here are a test version of the schema in technical proposal v2 (issue #20), used to check permissions, RLS and integrity on a **local** stack with **synthetic data**. They are not an approved schema and are never applied to the real project until the Product Owner approves decisions P1–P7.
+> **Delivery 1 schema, applied.** The migrations here are the Delivery 1 schema. They were tested on a **local** stack with **synthetic data** and applied to the real project on 23 December 2026 with the Product Owner's yes. Seeds and tests use synthetic data only: real personal data never goes in this repository.
 
 - `config.jsonc` — local stack settings. `auto_expose_new_tables` is `false` (evidence for P1), TOTP is enabled, sign-up stays enabled **locally only** so the tests can create synthetic users.
 - `migrations/` — test migrations: default privileges revoked, private history (`change_log`), and the Delivery 1 tables with RLS, `FORCE`, restrictive MFA policies (aal2 and a TOTP under 30 days, decision P2) and composite foreign keys.
