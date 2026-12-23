@@ -77,12 +77,26 @@ jobs:
         run: |
           set -o pipefail
           node --test supabase/tests/concurrency/*.test.mjs 2>&1 | tee concurrency.log
+      - name: Sync engine against the local stack (frontend outbox, real RPCs)
+        id: sync
+        if: always()
+        run: |
+          set -o pipefail
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
+          cd frontend
+          npm ci
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" npm run set-env
+          SYNC_IT_SUPABASE_URL="$API_URL" SYNC_IT_SUPABASE_ANON_KEY="$ANON_KEY" \
+            npx ng test --watch=false --include='src/app/core/sync/sync.integration.spec.ts' 2>&1 | tee ../sync.log
+          # A skipped test would pass silently: require that it ran.
+          grep -Eq 'Tests.*1 passed' ../sync.log
       - name: Summary
         if: always()
         env:
           PGTAP_OUTCOME: ${{ steps.pgtap.outcome }}
           HTTP_OUTCOME: ${{ steps.http.outcome }}
           CONCURRENCY_OUTCOME: ${{ steps.concurrency.outcome }}
+          SYNC_OUTCOME: ${{ steps.sync.outcome }}
         run: |
           pgtap_line=$(grep -E '^Files=' pgtap.log 2>/dev/null | tail -1)
           pgtap_result=$(grep -E '^Result:' pgtap.log 2>/dev/null | tail -1)
@@ -93,13 +107,14 @@ jobs:
           {
             echo "### 🧪 Database: evidence on a local Supabase stack with synthetic data"
             echo ""
-            echo "Not an approved schema; nothing is applied to the real project. Coverage per check, including what is still partial: \`supabase/README.md\`."
+            echo "Delivery 1 schema, also applied to the real project (23 Dec 2026). These runs use a throwaway local stack and synthetic data only. Coverage per check, including what is still partial: \`supabase/README.md\`."
             echo ""
             echo "| Suite | Step outcome | Tests |"
             echo "| :--- | :--- | :--- |"
             echo "| pgTAP | ${PGTAP_OUTCOME:-not run} | ${pgtap_line:-no output} ${pgtap_result} |"
             echo "| HTTP (Auth + Data API) | ${HTTP_OUTCOME:-not run} | pass ${http_pass:-?}, fail ${http_fail:-?} |"
             echo "| Concurrency (lock order) | ${CONCURRENCY_OUTCOME:-not run} | pass ${conc_pass:-?}, fail ${conc_fail:-?} |"
+            echo "| Sync engine (outbox, real RPCs) | ${SYNC_OUTCOME:-not run} | see the step log |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   jobs:

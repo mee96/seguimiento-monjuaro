@@ -14,6 +14,37 @@ export interface StoredClaims {
  * the stored value or the token.
  */
 export function readStoredClaims(store: SessionStore): StoredClaims | null {
+  const claims = readStoredPayload(store);
+  if (!claims) {
+    return null;
+  }
+  const aal = 'aal' in claims && typeof claims.aal === 'string' ? claims.aal : null;
+  const amr = 'amr' in claims && Array.isArray(claims.amr) ? (claims.amr as unknown[]) : [];
+  return {
+    aal,
+    amr: amr.filter(
+      (m): m is AuthMethodEntry | string =>
+        typeof m === 'string' ||
+        (typeof m === 'object' &&
+          m !== null &&
+          'method' in m &&
+          typeof m.method === 'string' &&
+          'timestamp' in m &&
+          typeof m.timestamp === 'number'),
+    ),
+  };
+}
+
+/**
+ * The user id (sub) of the session this device holds, without the network. Only to open that
+ * user's outbox: the server checks every request.
+ */
+export function readStoredUserId(store: SessionStore): string | null {
+  const claims = readStoredPayload(store);
+  return claims && 'sub' in claims && typeof claims.sub === 'string' ? claims.sub : null;
+}
+
+function readStoredPayload(store: SessionStore): object | null {
   try {
     const raw = store.getItem(SESSION_STORAGE_KEY);
     if (!raw) {
@@ -33,24 +64,7 @@ export function readStoredClaims(store: SessionStore): StoredClaims | null {
     }
     const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
     const claims: unknown = JSON.parse(json);
-    if (typeof claims !== 'object' || claims === null) {
-      return null;
-    }
-    const aal = 'aal' in claims && typeof claims.aal === 'string' ? claims.aal : null;
-    const amr = 'amr' in claims && Array.isArray(claims.amr) ? (claims.amr as unknown[]) : [];
-    return {
-      aal,
-      amr: amr.filter(
-        (m): m is AuthMethodEntry | string =>
-          typeof m === 'string' ||
-          (typeof m === 'object' &&
-            m !== null &&
-            'method' in m &&
-            typeof m.method === 'string' &&
-            'timestamp' in m &&
-            typeof m.timestamp === 'number'),
-      ),
-    };
+    return typeof claims === 'object' && claims !== null ? claims : null;
   } catch {
     return null;
   }
