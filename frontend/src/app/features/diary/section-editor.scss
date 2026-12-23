@@ -14,6 +14,12 @@ h2 {
 h3 {
   margin-bottom: var(--space-8);
 }
+.done {
+  background: var(--c-noche);
+  color: var(--c-lima);
+  border-color: currentColor;
+  font-weight: 700;
+}
 .scale,
 .sleep {
   display: grid;

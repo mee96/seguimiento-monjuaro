@@ -51,3 +51,24 @@ app-section-tile:last-child {
     width: 100%;
   }
 }
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  background: var(--c-noche-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+}
+.switch button {
+  background: transparent;
+  color: white;
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+  min-width: min(6rem, 36vw);
+  padding-inline: var(--space-8);
+}
+.switch [aria-pressed='true'] {
+  background: var(--c-lima);
+  color: var(--c-noche);
+}

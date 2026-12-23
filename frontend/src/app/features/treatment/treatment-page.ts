@@ -17,7 +17,7 @@ import { TreatmentStore } from './treatment-store';
 export class TreatmentPage {
   private readonly router = inject(Router);
   protected readonly store = inject(TreatmentStore);
-  protected readonly added = this.router.currentNavigation()?.extras.info === 'added';
+  protected readonly notice = this.router.currentNavigation()?.extras.info;
   protected readonly today = this.store.today();
   protected readonly month = signal(monthStart(this.today));
   protected readonly selected = signal<string | undefined>(undefined);

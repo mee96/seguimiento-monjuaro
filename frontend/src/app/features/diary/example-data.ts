@@ -3,6 +3,17 @@ import type { Diary } from './diary';
 
 export function examples(today: string): Diary {
   return {
+    [shift(today, -5)]: {
+      energy: { sleepH: 8 },
+      general: { quick: 'as_usual' },
+      pain: { quick: 'no_symptoms' },
+      bowel: { quick: 'no_symptoms' },
+      digestive: { quick: 'no_symptoms' },
+      appetite: { appetite: 3 },
+      notes: { notes: 'Tarde de lectura.' },
+    },
+    [shift(today, -12)]: { energy: { sleepH: 7 }, general: { mood: 3 } },
+    [shift(today, -20)]: { appetite: { quick: 'as_usual' } },
     [today]: {
       energy: { energy: 3, sleepH: 7.5, sleepQuality: 4 },
       general: { quick: 'as_usual' },

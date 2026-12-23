@@ -1,12 +1,16 @@
 <app-screen-header heading="Tratamiento" subtitle="Datos de ejemplo" texture="checks" />
 <div class="content">
-  @if (added) {
+  @if (notice === 'edited') {
+    <p role="status" class="card lime">
+      Cambios aplicados a los datos de ejemplo. Se perderán al recargar.
+    </p>
+  } @else if (notice === 'added') {
     <p role="status" class="card lime">Añadida a los datos de ejemplo. Se perderá al recargar.</p>
   }
   @let rx = store.prescription;
   <section class="card dark">
     <h2>Pauta vigente</h2>
-    <strong>{{ rx.doseMg }} mg cada {{ rx.intervalDays }} días</strong>
+    <strong>{{ rx.doseMg.toLocaleString('es-ES') }} mg cada {{ rx.intervalDays }} días</strong>
     <p>{{ rx.medication }}</p>
     <p>Desde el {{ label(rx.startsOn, { dateStyle: 'long' }) }}</p>
   </section>

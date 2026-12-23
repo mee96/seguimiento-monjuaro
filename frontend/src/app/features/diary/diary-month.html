@@ -1,0 +1,48 @@
+<div class="content">
+  <section class="card calendar" aria-label="Calendario del diario">
+    <div class="controls">
+      <button aria-label="Mes anterior" (click)="move(-1)"><app-icon name="left" /></button>
+      <h2 aria-live="polite">{{ label(month(), { month: 'long', year: 'numeric' }) }}</h2>
+      <button aria-label="Mes siguiente" [disabled]="current()" (click)="move(1)">
+        <app-icon name="right" />
+      </button>
+    </div>
+    <strong
+      >{{ complete() }} {{ complete() === 1 ? 'día completo' : 'días completos' }} de
+      {{ total() }}</strong
+    >
+    <app-month-grid
+      [days]="days()"
+      [start]="start()"
+      [selected]="choice()"
+      (choose)="choose($event)"
+    />
+    <div class="legend">
+      <span><b class="lime">✓</b>Día completo</span>
+      <span><b class="soft">5/7</b>Faltan apartados</span>
+      <span><b class="empty">–</b>Sin registrar</span>
+      <span><app-icon name="syringe" />Inyección</span>
+    </div>
+  </section>
+  <section class="card detail" aria-live="polite">
+    @if (choice(); as day) {
+      <h2>{{ label(day, { dateStyle: 'long' }) }}</h2>
+      <strong>{{ details().count }} de 7 apartados</strong>
+      @if (details().times) {
+        <p>Día de inyección, {{ details().times }}</p>
+      }
+      @for (row of details().rows; track row.id) {
+        <div class="row">
+          <h3><app-icon [name]="row.icon" />{{ row.name }}</h3>
+          <app-record-status [status]="row.state" [summary]="row.description" />
+        </div>
+      }
+      <button (click)="openDay.emit(day)">
+        {{ details().count === 7 ? 'Ver o editar este día' : 'Completar este día' }}
+      </button>
+    } @else {
+      <p>Toca un día para ver sus apartados.</p>
+    }
+  </section>
+  <p class="foot">Cada día muestra cuántos apartados registraste, sin valorar cómo fue.</p>
+</div>
