@@ -101,7 +101,7 @@ describe('Navigation', () => {
     expect(document.title).toBe(title);
     expect(app.querySelector('h1')?.textContent).toBe(title);
     if (url === '/diario') expect(app.querySelectorAll('app-section-tile')).toHaveLength(7);
-    else if (url !== '/')
+    else if (url === '/cuerpo')
       expect(app.querySelector('main .card')?.textContent).toBe('Pantalla en preparación.');
     const active = app.querySelectorAll('nav a[aria-current="page"]');
     expect(active).toHaveLength(1);
@@ -143,24 +143,30 @@ describe('Route protection', () => {
     'needs-totp': needs,
     'totp-expired': expired,
   })) {
-    it.each([...pages, ['/unknown']])('protects %s while ' + name, async (url) => {
-      const { router, open, app } = setup(state);
-      await open(url);
-      expect(router.url).toBe('/acceso');
-      expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
-    });
+    it.each([...pages, ['/unknown'], ['/registrar/inyeccion']])(
+      'protects %s while ' + name,
+      async (url) => {
+        const { router, open, app } = setup(state);
+        await open(url);
+        expect(router.url).toBe('/acceso');
+        expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
+      },
+    );
   }
-  it.each(pages)('waits before mounting %s while loading', async (url) => {
-    const { router, app, fixture, finishLoading, session } = setup({}, true);
-    fixture.detectChanges();
-    const navigation = router.navigateByUrl(url);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(app.querySelector('router-outlet + *')).toBeNull();
-    expect(session.state).toBe('loading');
-    finishLoading();
-    await navigation;
-    expect(router.url).toBe('/acceso');
-  });
+  it.each([...pages, ['/registrar/inyeccion']])(
+    'waits before mounting %s while loading',
+    async (url) => {
+      const { router, app, fixture, finishLoading, session } = setup({}, true);
+      fixture.detectChanges();
+      const navigation = router.navigateByUrl(url);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(app.querySelector('router-outlet + *')).toBeNull();
+      expect(session.state).toBe('loading');
+      finishLoading();
+      await navigation;
+      expect(router.url).toBe('/acceso');
+    },
+  );
   it('destroys the diary on expiry when returning to the foreground', async () => {
     const { open, fake, stable, router, app } = setup({ ...ready, factors: two });
     await open('/diario');
@@ -338,5 +344,69 @@ describe('Inicio', () => {
     expect(app.querySelector('[role=alert]')?.textContent).toBe(
       'No se ha podido cerrar la sesión. Inténtalo otra vez.',
     );
+  });
+});
+
+describe('Treatment navigation', () => {
+  it('keeps Registrar active, leaves real fields blank and retains a manual choice', async () => {
+    const { app, open, button, stable } = setup(ready);
+    await open('/registrar');
+    expect(app.querySelectorAll('main a')).toHaveLength(3);
+    app.querySelector<HTMLAnchorElement>('a[href="/registrar/inyeccion"]')!.click();
+    await stable();
+    expect(document.title).toBe('Inyección');
+    expect(app.querySelector('nav .active')?.getAttribute('href')).toBe('/registrar');
+    expect(app.querySelector('button[aria-pressed=true]')).toBeNull();
+    expect(app.querySelector<HTMLInputElement>('[type=time]')?.value).toBe('');
+    const plan = app.querySelector<HTMLSelectElement>('#plan')!;
+    expect(plan.value).toBe('unset');
+    button('Ahora').click();
+    await stable();
+    expect(plan.value).toBe('p3');
+    plan.value = '';
+    plan.dispatchEvent(new Event('change'));
+    app.querySelector<HTMLButtonElement>('.days button')!.click();
+    await stable();
+    expect(plan.value).toBe('');
+  });
+  it('announces errors without clearing notes and focuses the first invalid control', async () => {
+    const { app, open, input, button, stable } = setup(ready);
+    await open('/registrar/inyeccion');
+    const notes = input('#notes', 'Ejemplo');
+    button('Añadir a los datos de ejemplo').click();
+    await stable();
+    expect(app.querySelectorAll('[role=alert]')).toHaveLength(4);
+    expect(document.activeElement).toBe(app.querySelector('.days button'));
+    expect(notes.value).toBe('Ejemplo');
+  });
+  it('opens a pending day, adds with real time, then edits the same record', async () => {
+    const { app, router, open, button, input, stable } = setup(ready);
+    await open('/tratamiento');
+    button('Registrar con su fecha real').click();
+    await stable();
+    expect(app.querySelector<HTMLSelectElement>('#plan')?.value).toBe('p3');
+    expect(app.querySelector<HTMLInputElement>('[type=time]')?.value).toBe('');
+    expect(app.querySelector('.days [aria-pressed=true]')).toBeNull();
+    button('Ahora').click();
+    button('Brazo').click();
+    button('Lado izquierdo').click();
+    button('Añadir a los datos de ejemplo').click();
+    await stable();
+    expect(router.url).toBe('/tratamiento');
+    expect(app.querySelector('[role=status]')?.textContent).toContain(
+      'Añadida a los datos de ejemplo',
+    );
+    expect(app.querySelector('.history app-entry-card')?.textContent).toContain('Brazo izquierdo');
+    button('Editar').click();
+    await stable();
+    expect(app.querySelector<HTMLSelectElement>('#plan')?.value).toBe('p3');
+    button('Cambiar').click();
+    await stable();
+    input('[inputmode=decimal]', '1,25');
+    input('textarea', 'Ejemplo');
+    button('Aplicar a los datos de ejemplo').click();
+    await stable();
+    expect(app.querySelectorAll('.history app-entry-card')).toHaveLength(4);
+    expect(app.querySelector('.history app-entry-card')?.textContent).toContain('1,25 mg');
   });
 });

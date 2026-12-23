@@ -1,0 +1,49 @@
+<app-screen-header heading="Tratamiento" subtitle="Datos de ejemplo" texture="checks" />
+<div class="content">
+  @if (added) {
+    <p role="status" class="card lime">Añadida a los datos de ejemplo. Se perderá al recargar.</p>
+  }
+  @let rx = store.prescription;
+  <section class="card dark">
+    <h2>Pauta vigente</h2>
+    <strong>{{ rx.doseMg }} mg cada {{ rx.intervalDays }} días</strong>
+    <p>{{ rx.medication }}</p>
+    <p>Desde el {{ label(rx.startsOn, { dateStyle: 'long' }) }}</p>
+  </section>
+  <section class="card calendar" aria-label="Calendario">
+    <div class="controls">
+      <button type="button" aria-label="Mes anterior" (click)="move(-1)">
+        <app-icon name="left" />
+      </button>
+      <h2 aria-live="polite">{{ label(month(), { month: 'long', year: 'numeric' }) }}</h2>
+      <button type="button" aria-label="Mes siguiente" (click)="move(1)">
+        <app-icon name="right" />
+      </button>
+    </div>
+    <app-month-grid
+      [days]="days()"
+      [start]="start()"
+      [selected]="selected()"
+      (choose)="selected.set($event)"
+    />
+    <div class="legend">
+      <span><b>✓</b> Administrada</span><span><b>•</b> Prevista</span
+      ><span><b>?</b> Prevista sin registrar</span><span><b></b> Hoy</span>
+    </div>
+    <div aria-live="polite">
+      @for (item of details(); track item) {
+        <app-entry-card class="card detail" [entry]="item" [today]="today" (open)="open($event)" />
+      }
+    </div>
+  </section>
+  <section class="history">
+    <h2>Historial</h2>
+    @for (item of history(); track item) {
+      <app-entry-card class="card" [entry]="item" [today]="today" (open)="open($event)" />
+    }
+  </section>
+  <p>
+    El calendario muestra lo previsto según tu pauta y lo que de verdad registraste. Son dos datos
+    distintos y ninguno corrige al otro.
+  </p>
+</div>

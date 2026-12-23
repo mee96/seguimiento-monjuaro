@@ -11,16 +11,31 @@ export const destinations = [
 ] satisfies { path: string; title: string; icon: IconName }[];
 
 export const routes: Routes = [
+  {
+    path: 'registrar/inyeccion',
+    title: 'Inyección',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/treatment/injection').then((m) => m.Injection),
+  },
   ...destinations.map(({ path, title }) => ({
     path,
     title,
     canActivate: [requireReady],
-    loadComponent: () =>
-      path === ''
-        ? import('./features/home').then((m) => m.Home)
-        : path === 'diario'
-          ? import('./features/diary/diary-page').then((m) => m.DiaryPage)
-          : import('./features/placeholder').then((m) => m.Placeholder),
+    loadComponent: () => {
+      switch (path) {
+        case '':
+          return import('./features/home').then((m) => m.Home);
+        case 'diario':
+          return import('./features/diary/diary-page').then((m) => m.DiaryPage);
+        case 'registrar':
+          return import('./features/treatment/register').then((m) => m.Register);
+        case 'tratamiento':
+          return import('./features/treatment/treatment-page').then((m) => m.TreatmentPage);
+        default:
+          return import('./features/placeholder').then((m) => m.Placeholder);
+      }
+    },
   })),
   {
     path: 'acceso',

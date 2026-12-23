@@ -1,6 +1,9 @@
 import { Component, input } from '@angular/core';
 
 const paths = {
+  cal: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4',
+  scale: 'M4 4h16v16H4zM8 10a4 4 0 0 1 8 0M12 10l1.5-2.5',
+  ruler: 'M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
   heart: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
   flame: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-6 2 1 3 2 3 4 1-3 1-6 1-9z',

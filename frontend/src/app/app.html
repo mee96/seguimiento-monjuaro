@@ -8,7 +8,7 @@
         [routerLink]="'/' + item.path"
         routerLinkActive="active"
         [routerLinkActiveOptions]="{
-          paths: 'exact',
+          paths: item.path === 'registrar' ? 'subset' : 'exact',
           queryParams: 'ignored',
           matrixParams: 'ignored',
           fragment: 'ignored',
