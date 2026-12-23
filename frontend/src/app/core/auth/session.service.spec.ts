@@ -3,20 +3,24 @@ import { AuthApiError } from '@supabase/supabase-js';
 import { firstValueFrom } from 'rxjs';
 import { MemoryStore, SESSION_STORE } from '../supabase/session-storage';
 import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
-import { SUPABASE_CLIENT } from '../supabase/supabase-client';
+import { retryingLoader, SUPABASE_CLIENT } from '../supabase/supabase-client';
 import { AuthFailure } from './auth-failure';
-import { NOW_SECONDS, SessionService } from './session.service';
-import { fakeSupabase, FakeAuthState } from './testing/fake-supabase';
+import { NOW_SECONDS, SESSION_CHECK_TIMEOUT_MS, SessionService } from './session.service';
+import { fakeSupabase, FakeAuthState, storeFakeSession } from './testing/fake-supabase';
 import { TOTP_MAX_AGE_S } from './totp-age';
 
 const NOW = 1_800_000_000;
 
-function setup(initial: Partial<FakeAuthState> = {}) {
+function setup(
+  initial: Partial<FakeAuthState> = {},
+  prepare: (store: MemoryStore) => void = () => undefined,
+) {
   const store = new MemoryStore();
+  prepare(store);
   const fake = fakeSupabase(store, initial);
   TestBed.configureTestingModule({
     providers: [
-      { provide: SUPABASE_CLIENT, useValue: fake.client },
+      { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => NOW },
     ],
@@ -145,11 +149,146 @@ describe('SessionService', () => {
     const fake = fakeSupabase(store);
     TestBed.configureTestingModule({
       providers: [
-        { provide: SUPABASE_CLIENT, useValue: fake.client },
+        { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
         { provide: SESSION_STORE, useValue: stubborn },
         { provide: NOW_SECONDS, useValue: () => NOW },
       ],
     });
     await expect(TestBed.inject(SessionService).signOutLocal()).rejects.toBeInstanceOf(AuthFailure);
+  });
+
+  describe('without a network and with an expired access token', () => {
+    const fresh = { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW - 3600 }] };
+
+    it('stays ready with a TOTP from the last 30 days, instead of signing out', async () => {
+      const { service, store } = setup({ offline: true }, (s) => storeFakeSession(s, fresh));
+      expect(await service.refresh()).toBe('ready');
+      expect(store.getItem(SESSION_STORAGE_KEY)).not.toBeNull();
+    });
+
+    it('still applies the 30-day rule to the stored session', async () => {
+      const { service } = setup({ offline: true }, (s) =>
+        storeFakeSession(s, {
+          aal: 'aal2',
+          amr: [{ method: 'totp', timestamp: NOW - TOTP_MAX_AGE_S - 1 }],
+        }),
+      );
+      expect(await service.refresh()).toBe('totp-expired');
+    });
+
+    it('asks for the code when the stored session is only aal1', async () => {
+      const { service } = setup({ offline: true }, (s) =>
+        storeFakeSession(s, { aal: 'aal1', amr: [{ method: 'password', timestamp: NOW }] }),
+      );
+      expect(await service.refresh()).toBe('needs-totp');
+    });
+
+    it('is signed out when the stored value is not a session', async () => {
+      const { service } = setup({ offline: true }, (s) =>
+        s.setItem(SESSION_STORAGE_KEY, 'not json'),
+      );
+      expect(await service.refresh()).toBe('signed-out');
+    });
+
+    it('is signed out when nothing is stored', async () => {
+      const { service } = setup({ offline: true });
+      expect(await service.refresh()).toBe('signed-out');
+    });
+
+    it('signs out when the server refuses the refresh token, even with a stored session', async () => {
+      const refused = new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found');
+      const { service } = setup({ refreshRefused: refused }, (s) => storeFakeSession(s, fresh));
+      expect(await service.refresh()).toBe('signed-out');
+    });
+  });
+
+  it('decides from the stored session when the session check does not answer in time', async () => {
+    const store = new MemoryStore();
+    storeFakeSession(store, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] });
+    const fake = fakeSupabase(store, { hasSession: true, level: 'aal2' });
+    vi.spyOn(fake.client.auth, 'getSession').mockReturnValue(new Promise(() => undefined));
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
+        { provide: SESSION_STORE, useValue: store },
+        { provide: NOW_SECONDS, useValue: () => NOW },
+        { provide: SESSION_CHECK_TIMEOUT_MS, useValue: 10 },
+      ],
+    });
+    expect(await TestBed.inject(SessionService).refresh()).toBe('ready');
+  });
+
+  it('checks the session with the server again when the network comes back', async () => {
+    const { service, fake } = setup({ offline: true }, (s) =>
+      storeFakeSession(s, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] }),
+    );
+    expect(await service.refresh()).toBe('ready');
+    fake.state.offline = false;
+    fake.state.refreshRefused = new AuthApiError(
+      'Invalid Refresh Token',
+      400,
+      'refresh_token_not_found',
+    );
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(service.state).toBe('signed-out'));
+  });
+
+  describe('when the client library cannot be loaded', () => {
+    function setupUnloadable(
+      prepare: (store: MemoryStore) => void = () => undefined,
+      load: () => Promise<unknown> = () =>
+        Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+    ) {
+      const store = new MemoryStore();
+      prepare(store);
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: SUPABASE_CLIENT, useValue: retryingLoader(load) },
+          { provide: SESSION_CHECK_TIMEOUT_MS, useValue: 20 },
+          { provide: SESSION_STORE, useValue: store },
+          { provide: NOW_SECONDS, useValue: () => NOW },
+        ],
+      });
+      return TestBed.inject(SessionService);
+    }
+
+    it('decides from the stored session, as without a network', async () => {
+      const service = setupUnloadable((s) =>
+        storeFakeSession(s, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] }),
+      );
+      expect(await service.refresh()).toBe('ready');
+    });
+
+    it('reports a network failure on sign-in, never the loader error', async () => {
+      const service = setupUnloadable();
+      await expect(service.signIn('user@example.test', 'Synthetic-pass')).rejects.toEqual(
+        new AuthFailure('network'),
+      );
+    });
+
+    it('tries the library again on the next use once the network is back', async () => {
+      const store = new MemoryStore();
+      const fake = fakeSupabase(store);
+      let attempts = 0;
+      const service = setupUnloadable(undefined, () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new TypeError('Failed to fetch dynamically imported module'))
+          : Promise.resolve(fake.client);
+      });
+      await expect(service.signIn('user@example.test', 'Synthetic-pass')).rejects.toEqual(
+        new AuthFailure('network'),
+      );
+      expect(await service.signIn('user@example.test', 'Synthetic-pass')).toBe('needs-totp');
+      expect(attempts).toBe(2);
+    });
+
+    it('does not stay loading when loading the library never answers', async () => {
+      const service = setupUnloadable(
+        (s) => storeFakeSession(s, { aal: 'aal2', amr: [{ method: 'totp', timestamp: NOW }] }),
+        () => new Promise(() => undefined),
+      );
+      expect(await service.refresh()).toBe('ready');
+    });
   });
 });

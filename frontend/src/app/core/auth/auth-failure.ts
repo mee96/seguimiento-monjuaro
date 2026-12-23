@@ -1,4 +1,22 @@
-import { isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
+/**
+ * The shape of an error from the Supabase Auth client. Checked structurally, as the library's
+ * own isAuthError does, so this file does not pull the library into the initial bundle.
+ */
+interface AuthErrorLike {
+  readonly __isAuthError: true;
+  readonly name: string;
+  readonly status?: number;
+  readonly code?: string;
+}
+
+export function isAuthErrorLike(error: unknown): error is AuthErrorLike {
+  return typeof error === 'object' && error !== null && '__isAuthError' in error;
+}
+
+/** A request that never reached the server, or a 5xx/timeout the client may retry. */
+export function isRetryableAuthError(error: unknown): boolean {
+  return isAuthErrorLike(error) && error.name === 'AuthRetryableFetchError';
+}
 
 export type AuthFailureKind =
   'invalid-credentials' | 'invalid-code' | 'rate-limited' | 'network' | 'unexpected';
@@ -26,10 +44,10 @@ export function toAuthFailure(error: unknown): AuthFailure {
   if (error instanceof AuthFailure) {
     return error;
   }
-  if (isAuthRetryableFetchError(error)) {
+  if (isRetryableAuthError(error)) {
     return new AuthFailure('network');
   }
-  if (isAuthError(error)) {
+  if (isAuthErrorLike(error)) {
     if (error.status === 429 || error.code === 'over_request_rate_limit') {
       return new AuthFailure('rate-limited');
     }

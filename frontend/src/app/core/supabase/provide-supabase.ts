@@ -3,7 +3,7 @@ import { DOCUMENT } from '@angular/common';
 import { environment } from '../../../environments/environment';
 import { SUPABASE_CONFIG } from './supabase-config';
 import { chooseSessionStore, deviceKind, readDeviceTraits, SESSION_STORE } from './session-storage';
-import { createSupabaseClient, SUPABASE_CLIENT } from './supabase-client';
+import { createSupabaseClient, retryingLoader, SUPABASE_CLIENT } from './supabase-client';
 
 /**
  * Registers the Supabase client. This is the only file that reads the generated environment,
@@ -27,7 +27,11 @@ export function provideSupabase(): EnvironmentProviders {
     },
     {
       provide: SUPABASE_CLIENT,
-      useFactory: () => createSupabaseClient(inject(SUPABASE_CONFIG), inject(SESSION_STORE)),
+      useFactory: () => {
+        const config = inject(SUPABASE_CONFIG);
+        const store = inject(SESSION_STORE);
+        return retryingLoader(() => createSupabaseClient(config, store));
+      },
     },
   ]);
 }
