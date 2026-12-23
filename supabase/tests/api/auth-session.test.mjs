@@ -138,8 +138,10 @@ const insertDay = (token, id, date) =>
 let a;
 let b;
 const dayA = randomUUID();
-// Dates differ on every run, so a second run with the same users does not hit one day per date.
-const runStart = Date.UTC(2020, 0, 1) + Math.floor(Math.random() * 1500) * 86_400_000;
+// Each run takes its own block of 6 past dates, picked by the minute it starts, so runs with
+// the same users do not hit the rule of one day per date unless they start exactly a
+// multiple of 7000 minutes (about 4.9 days) apart.
+const runStart = Date.UTC(1900, 0, 1) + (Math.floor(Date.now() / 60_000) % 7000) * 6 * 86_400_000;
 const date = (n) => new Date(runStart + n * 86_400_000).toISOString().slice(0, 10);
 
 before(async () => {
@@ -167,7 +169,11 @@ test('public sign-up is closed on the real project (check 1)', { skip: !REAL && 
   const signup = await call('/auth/v1/signup', {
     method: 'POST', body: { email: `synthetic-${randomUUID()}@example.test`, password: `Synthetic-${randomUUID()}` },
   });
-  assert.notEqual(signup.status, 200, 'a new user could sign up');
+  // Auth checks this setting before anything else, so no other error (a rate limit, an
+  // address it does not accept) can pass for a closed sign-up.
+  // Only the status and the error code are printed: an open sign-up would return tokens.
+  assert.equal(signup.status, 422, `expected 422, got ${signup.status} (${signup.json?.error_code ?? 'no error code'})`);
+  assert.equal(signup.json?.error_code, 'signup_disabled', `expected signup_disabled, got ${signup.json?.error_code}`);
 });
 
 test('after TOTP the session is aal2 and the owner can write and read', async () => {
