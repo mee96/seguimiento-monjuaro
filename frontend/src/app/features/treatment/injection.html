@@ -10,75 +10,7 @@
 <form class="content" novalidate (submit)="$event.preventDefault(); submit()">
   <section class="card">
     <h2>Día y hora en que te la pusiste</h2>
-    <div class="choices days">
-      @for (day of days; track day) {
-        <button
-          type="button"
-          [attr.aria-label]="label(day)"
-          [attr.aria-pressed]="!other() && d.day === day"
-          [attr.aria-invalid]="!!e.day && !other()"
-          (click)="other.set(false); patch({ day })"
-        >
-          {{ label(day, { weekday: 'short' }) }}<strong>{{ +day.slice(-2) }}</strong>
-        </button>
-      }
-    </div>
-    <button
-      type="button"
-      class="secondary"
-      [attr.aria-expanded]="other()"
-      (click)="other.set(true)"
-    >
-      Otra fecha
-    </button>
-    @if (other()) {
-      <label
-        >Fecha real<input
-          type="date"
-          #date
-          [value]="d.day"
-          [attr.aria-invalid]="!!e.day"
-          (input)="patch({ day: date.value })"
-      /></label>
-    }
-    @if (e.day) {
-      <p role="alert">{{ e.day }}</p>
-    }
-    <div class="time">
-      <label
-        >Hora<input
-          type="time"
-          #time
-          [value]="d.time"
-          [attr.aria-invalid]="!!e.time"
-          (input)="patch({ time: time.value })"
-      /></label>
-      <button type="button" class="secondary" (click)="now()">Ahora</button>
-    </div>
-    @if (e.time) {
-      <p role="alert">{{ e.time }}</p>
-    }
-    @if (repeated()) {
-      <div class="choices">
-        @for (
-          text of ['Primera vez (horario de verano)', 'Segunda vez (horario de invierno)'];
-          track text;
-          let i = $index
-        ) {
-          <button
-            type="button"
-            [attr.aria-pressed]="d.occurrence === i"
-            [attr.aria-invalid]="!!e.occurrence"
-            (click)="patch({ occurrence: i })"
-          >
-            {{ text }}
-          </button>
-        }
-      </div>
-      @if (e.occurrence) {
-        <p role="alert">{{ e.occurrence }}</p>
-      }
-    }
+    <app-moment [fields]="d" [errors]="e" [zone]="zone" (changed)="patch($event)" />
     <p>
       Si la registras tarde, pon el día y la hora reales. La fecha prevista se guarda aparte y no
       cambia.
@@ -202,8 +134,4 @@
     {{ original ? 'Aplicar a los datos de ejemplo' : 'Añadir a los datos de ejemplo' }}
   </button>
 </form>
-<dialog #leave aria-labelledby="warning" (cancel)="decide(false)">
-  <h2 id="warning">Se perderá lo que has escrito.</h2>
-  <button type="button" (click)="decide(false)">Seguir editando</button>
-  <button type="button" class="secondary" (click)="decide(true)">Salir sin añadir</button>
-</dialog>
+<app-leave-dialog />

@@ -1,4 +1,4 @@
-import { difference, instants, label, local } from './dates';
+import { difference, validateMoment, label, local } from './dates';
 
 export interface Prescription {
   id: string;
@@ -71,15 +71,8 @@ export function validate(
   plans: PlannedDose[],
 ) {
   const errors: Partial<Record<keyof Draft, string>> = {};
-  if (!d.day) errors.day = 'Elige un día.';
-  if (!d.time) errors.time = 'Indica la hora.';
-  const choices = instants(d.day, d.time, zone);
-  const moment = choices.length === 1 ? choices[0] : choices[d.occurrence ?? -1];
-  if (d.day && d.time) {
-    if (!choices.length) errors.time = 'Esa hora no existe ese día por el cambio de hora.';
-    else if (moment === undefined) errors.occurrence = 'Elige cuál de las dos horas fue.';
-    else if (moment > now.getTime() + 300000) errors.time = 'Esa hora todavía no ha llegado.';
-  }
+  const { moment, errors: dateErrors } = validateMoment(d, zone, now);
+  Object.assign(errors, dateErrors);
   if (d.plannedDoseId !== null && !plans.some((p) => p.id === d.plannedDoseId))
     errors.plannedDoseId = 'Elige una fecha disponible.';
   const dose = doseValue(d.dose);

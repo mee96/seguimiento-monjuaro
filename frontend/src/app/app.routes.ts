@@ -12,6 +12,13 @@ export const destinations = [
 
 export const routes: Routes = [
   {
+    path: 'registrar/peso',
+    title: 'Peso',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/body/weigh-in').then((m) => m.WeighIn),
+  },
+  {
     path: 'registrar/inyeccion',
     title: 'Inyección',
     canActivate: [requireReady],
@@ -33,7 +40,7 @@ export const routes: Routes = [
         case 'tratamiento':
           return import('./features/treatment/treatment-page').then((m) => m.TreatmentPage);
         default:
-          return import('./features/placeholder').then((m) => m.Placeholder);
+          return import('./features/body/body-page').then((m) => m.BodyPage);
       }
     },
   })),

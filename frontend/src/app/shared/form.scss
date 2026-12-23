@@ -90,20 +90,6 @@ textarea {
 [aria-invalid='true'] {
   border: 2px solid var(--c-morado);
 }
-dialog {
-  border: none;
-  border-radius: var(--radius-card);
-  color: var(--c-noche);
-  padding: var(--space-20);
-  max-width: min(90vw, 26rem);
-}
-dialog::backdrop {
-  background: rgb(36 28 64 / 0.65);
-}
-dialog button {
-  width: 100%;
-  margin-top: var(--space-16);
-}
 @media (width < 23rem) {
   .content,
   .card {

@@ -1,0 +1,65 @@
+@let d = fields(); @let e = errors();
+<div class="choices days">
+  @for (day of days(); track day) {
+    <button
+      type="button"
+      [attr.aria-label]="label(day)"
+      [attr.aria-pressed]="!other() && d.day === day"
+      [attr.aria-invalid]="!!e.day && !other()"
+      (click)="other.set(false); changed.emit({ day })"
+    >
+      {{ label(day, { weekday: 'short' }) }}<strong>{{ +day.slice(-2) }}</strong>
+    </button>
+  }
+</div>
+<button type="button" class="secondary" [attr.aria-expanded]="other()" (click)="other.set(true)">
+  Otra fecha
+</button>
+@if (other()) {
+  <label
+    >Fecha real<input
+      type="date"
+      #date
+      [value]="d.day"
+      [attr.aria-invalid]="!!e.day"
+      (input)="changed.emit({ day: date.value })"
+  /></label>
+}
+@if (e.day) {
+  <p role="alert">{{ e.day }}</p>
+}
+<div class="time">
+  <label
+    >Hora<input
+      type="time"
+      #time
+      [value]="d.time"
+      [attr.aria-invalid]="!!e.time"
+      (input)="changed.emit({ time: time.value })"
+  /></label>
+  <button type="button" class="secondary" (click)="now()">Ahora</button>
+</div>
+@if (e.time) {
+  <p role="alert">{{ e.time }}</p>
+}
+@if (repeated()) {
+  <div class="choices">
+    @for (
+      text of ['Primera vez (horario de verano)', 'Segunda vez (horario de invierno)'];
+      track text;
+      let i = $index
+    ) {
+      <button
+        type="button"
+        [attr.aria-pressed]="d.occurrence === i"
+        [attr.aria-invalid]="!!e.occurrence"
+        (click)="changed.emit({ occurrence: i })"
+      >
+        {{ text }}
+      </button>
+    }
+  </div>
+  @if (e.occurrence) {
+    <p role="alert">{{ e.occurrence }}</p>
+  }
+}

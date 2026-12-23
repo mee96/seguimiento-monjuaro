@@ -119,7 +119,12 @@ export class Register {
       line: 'Inyecciones hechas y previstas.',
       url: '/tratamiento',
     },
-    { name: 'Peso', icon: 'scale' },
+    {
+      name: 'Peso',
+      icon: 'scale',
+      url: '/registrar/peso',
+      line: 'Peso de la báscula y, si la tienes, bioimpedancia.',
+    },
     { name: 'Medidas', icon: 'ruler' },
   ];
 }
