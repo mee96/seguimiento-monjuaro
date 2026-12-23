@@ -1,4 +1,5 @@
 import { Component, input, output } from '@angular/core';
+import { Icon, IconName } from './icon';
 
 export interface CalendarCell {
   day: string;
@@ -8,9 +9,13 @@ export interface CalendarCell {
   mark: string;
   filled: boolean;
   border: string;
+  soft?: boolean;
+  mutedBorder?: boolean;
+  badge?: IconName;
 }
 
 @Component({
+  imports: [Icon],
   selector: 'app-month-grid',
   template: ` <div class="month">
     @for (name of weekdays; track name) {
@@ -22,6 +27,8 @@ export interface CalendarCell {
         [style.grid-column-start]="first ? start() : null"
         [disabled]="!cell.enabled"
         [class.filled]="cell.filled"
+        [class.soft]="cell.soft"
+        [class.muted]="cell.mutedBorder"
         [class.today]="cell.today"
         [style.border-style]="cell.border"
         [attr.aria-label]="cell.name"
@@ -30,6 +37,9 @@ export interface CalendarCell {
       >
         <span>{{ +cell.day.slice(-2) }}</span><span class="full">{{ cell.name }}</span
         ><b>{{ cell.mark }}</b>
+        @if (cell.badge; as icon) {
+          <app-icon [name]="icon" />
+        }
       </button>
     }
   </div>`,
@@ -61,6 +71,27 @@ export interface CalendarCell {
     button:disabled {
       color: var(--c-texto-2);
       cursor: default;
+    }
+    button.soft {
+      background: var(--c-lavanda-suave);
+    }
+    button.muted {
+      border-color: var(--c-texto-3);
+    }
+    button:has(app-icon) {
+      position: relative;
+      padding-top: 1.1rem;
+    }
+    app-icon {
+      position: absolute;
+      top: 0;
+      right: 0;
+      transform-origin: top right;
+      scale: 0.58;
+      background: var(--c-morado);
+      color: white;
+      border-radius: 50%;
+      padding: 0.18rem;
     }
     button.filled {
       background: var(--c-lima);

@@ -1,42 +1,58 @@
 <app-screen-header heading="Diario" texture="checks">
   <small class="lime">Datos de ejemplo</small>
-  <app-week-strip
-    [entries]="entries()"
-    [today]="today"
-    [end]="end()"
-    [selected]="selected()"
-    (pick)="select($event)"
-    (move)="move($event)"
-  />
-</app-screen-header>
-<div class="content">
-  <div class="summary" aria-live="polite">
-    <h2>{{ dateLabel(selected()) }}</h2>
-    <strong>{{ count() }} de 7 apartados</strong>
+  <div class="switch" role="group" aria-label="Vista del diario">
+    <button [attr.aria-pressed]="!monthly()" (click)="monthly.set(false)">Hoy</button>
+    <button [attr.aria-pressed]="monthly()" (click)="showMonth()">Mes</button>
   </div>
-  <div class="layout">
-    @if (active(); as section) {
-      <app-section-editor
-        [section]="section"
-        [entry]="day()[section.id] ?? {}"
-        (update)="update(section, $event)"
-        (done)="close()"
-      />
-    }
-    <div class="tiles">
-      @for (section of sections; track section.id) {
-        <app-section-tile
+  @if (!monthly()) {
+    <app-week-strip
+      [entries]="entries()"
+      [today]="today"
+      [end]="end()"
+      [selected]="selected()"
+      (pick)="select($event)"
+      (move)="move($event)"
+    />
+  }
+</app-screen-header>
+@if (monthly()) {
+  <app-diary-month
+    [today]="today"
+    [selected]="selected()"
+    [entries]="entries()"
+    (pick)="select($event)"
+    (openDay)="openDay($event)"
+  />
+} @else {
+  <div class="content">
+    <div class="summary" aria-live="polite">
+      <h2 tabindex="-1">{{ dateLabel(selected()) }}</h2>
+      <strong>{{ count() }} de 7 apartados</strong>
+    </div>
+    <div class="layout">
+      @if (active(); as section) {
+        <app-section-editor
           [section]="section"
           [entry]="day()[section.id] ?? {}"
-          [expanded]="active() === section"
-          (tileClick)="toggle(section, $event)"
+          (update)="update(section, $event)"
+          (done)="close()"
         />
       }
+      <div class="tiles">
+        @for (section of sections; track section.id) {
+          <app-section-tile
+            [section]="section"
+            [entry]="day()[section.id] ?? {}"
+            [expanded]="active() === section"
+            (tileClick)="toggle(section, $event)"
+          />
+        }
+      </div>
+    </div>
+    <div class="legend" aria-label="Estados" role="group">
+      <app-record-status status="empty" /><app-record-status status="usual" /><app-record-status
+        status="none"
+      /><app-record-status status="recorded" />
     </div>
   </div>
-  <div class="legend" aria-label="Estados" role="group">
-    <app-record-status status="empty" /><app-record-status status="usual" /><app-record-status
-      status="none"
-    /><app-record-status status="recorded" />
-  </div>
-</div>
+}

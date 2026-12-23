@@ -1,6 +1,6 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections and a rolling week in `src/app/features/diary/`. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. Only `/cuerpo` still uses the placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. Only `/cuerpo` still uses the placeholder in `features/placeholder.ts`. The app shell provides bottom navigation
 on phones and tablets and a side rail from 1024 px. Diary and treatment examples stay in memory and reset on reload.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,

@@ -13,6 +13,8 @@ import { RecordStatus } from '../../shared/record-status';
 import { dateLabel, shift, TODAY } from './dates';
 import { dayInfo, type Entry, type Section, sections } from './diary';
 import { examples } from './example-data';
+import { DiaryMonth } from './diary-month';
+import { difference } from '../treatment/dates';
 import { WeekStrip } from './week-strip';
 import { SectionTile } from './section-tile';
 import { SectionEditor } from './section-editor';
@@ -23,7 +25,7 @@ const ENTRIES = new InjectionToken('Diary entries', {
 });
 @Component({
   selector: 'app-diary-page',
-  imports: [ScreenHeader, RecordStatus, WeekStrip, SectionTile, SectionEditor],
+  imports: [DiaryMonth, ScreenHeader, RecordStatus, WeekStrip, SectionTile, SectionEditor],
   templateUrl: './diary-page.html',
   styleUrl: './diary-page.scss',
 })
@@ -32,8 +34,23 @@ export class DiaryPage {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly entries = inject(ENTRIES);
   protected readonly today = inject(TODAY)();
-  protected readonly end = signal(this.today);
   protected readonly selected = signal(this.today);
+  protected readonly monthly = signal(false);
+  protected readonly end = computed(() =>
+    shift(this.today, -7 * Math.floor(difference(this.today, this.selected()) / 7)),
+  );
+  protected showMonth() {
+    this.active.set(null);
+    this.monthly.set(true);
+  }
+  protected openDay(day: string) {
+    this.select(day);
+    this.monthly.set(false);
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('.summary h2')?.focus(),
+      { injector: this.injector },
+    );
+  }
   protected readonly day = computed(() => this.entries()[this.selected()] ?? {});
   protected readonly count = computed(() => dayInfo(this.day()).count);
   protected readonly sections = sections;
@@ -48,7 +65,6 @@ export class DiaryPage {
   protected move(delta: number) {
     const end = shift(this.end(), delta);
     if (end > this.today) return;
-    this.end.set(end);
     this.select(shift(this.selected(), delta));
   }
   protected toggle(section: Section, button: HTMLButtonElement) {

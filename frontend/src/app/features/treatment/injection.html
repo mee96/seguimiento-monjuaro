@@ -1,7 +1,9 @@
 <app-screen-header
   heading="Inyección"
   texture="gradient"
-  [subtitle]="'Pauta: ' + prescribed + ' mg cada ' + rx.intervalDays + ' días'"
+  [subtitle]="
+    'Pauta: ' + prescribed.toLocaleString('es-ES') + ' mg cada ' + rx.intervalDays + ' días'
+  "
 />
 @let d = draft();
 @let e = errors();
@@ -107,7 +109,7 @@
   <section class="card">
     <h2>Dosis administrada</h2>
     <div class="time">
-      <strong>La de tu pauta · {{ prescribed }} mg</strong>
+      <strong>La de tu pauta · {{ prescribed.toLocaleString('es-ES') }} mg</strong>
       <button
         type="button"
         class="secondary"
