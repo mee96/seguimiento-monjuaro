@@ -4,7 +4,7 @@
 begin;
 \ir setup.inc
 
-select plan(69);
+select plan(74);
 
 create function pg_temp.ver(tbl text, row_id uuid)
 returns int
@@ -266,6 +266,49 @@ select throws_ok(
   '23505', 'id belongs to a deleted row', 'the check after the insert rejects a deleted id on its own');
 reset role;
 alter table public.body_reading enable trigger before_insert;
+
+-- M-01 of the limited check: a child whose day the trigger cannot lock is refused with the
+-- foreign key error, before any index entry is written. A request RLS would reject still
+-- gets the RLS error, and a refused id stays usable.
+create function pg_temp.error_context(statement text) returns text language plpgsql as $f$
+declare context text;
+begin
+  execute statement;
+  return 'no error';
+exception when others then
+  get stacked diagnostics context = pg_exception_context;
+  return context;
+end;
+$f$;
+grant execute on function pg_temp.error_context(text) to authenticated;
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+set local role authenticated;
+select matches(
+  pg_temp.error_context($$ insert into public.diary_section (id, day_id, section, state)
+     values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'general', 'as_usual') $$),
+  'private\.check_insert\(\)',
+  'the refusal comes from the trigger, not from the foreign key check after the index entries');
+select throws_ok(
+  $$ insert into public.diary_section (id, day_id, section, state)
+     values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'general', 'as_usual') $$,
+  '23503', 'insert or update on table "diary_section" violates foreign key constraint "diary_section_day_id_user_id_fkey"',
+  'a section for a day that is not there is refused before it takes its slot');
+select throws_ok(
+  $$ insert into public.diary_symptom (id, day_id, category, kind, intensity)
+     values ('92000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'pain', 'headache', 1) $$,
+  '23503', 'insert or update on table "diary_symptom" violates foreign key constraint "diary_symptom_day_id_user_id_fkey"',
+  'a symptom for a day that is not there is refused the same way');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+select throws_ok(
+  $$ insert into public.diary_section (id, day_id, section, state)
+     values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'general', 'as_usual') $$,
+  '42501', null, 'without a TOTP the same insert still gets the RLS error');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select lives_ok(
+  $$ insert into public.diary_section (id, day_id, section, state)
+     values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000e1', 'general', 'as_usual') $$,
+  'the refused id can be used once the day is there');
+reset role;
 
 select * from finish();
 rollback;

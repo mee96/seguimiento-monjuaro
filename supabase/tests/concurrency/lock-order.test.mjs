@@ -241,3 +241,64 @@ test('re-inserting the id of a child while its day is being deleted does not dea
   assert.equal(lastLine(deleted), 'deleted', `the day is deleted: ${deleted}`);
   assert.match(inserted, /SQLSTATE=23505 id belongs to a deleted row/, `the id of the child stays retired: ${inserted}`);
 });
+
+// Waits until the session is waiting for a lock, or until its statement has finished.
+async function blockedOrDone(name, pending) {
+  let done = false;
+  pending.then(() => (done = true));
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (done) return;
+    const out = await admin.run(
+      `select count(*) from pg_stat_activity where application_name = '${name}' and wait_event_type = 'Lock';`,
+    );
+    if (out.trim() === '1') return;
+    await sleep(50);
+  }
+  throw new Error(`${name} neither waited for a lock nor finished`);
+}
+
+// Found by the owner's limited check of the fixes: the day of the child is still being
+// created when the insert starts, so the trigger finds no day to lock and the insert used
+// to take the slot of the section first and lock the day later, at the foreign key check.
+// Two extra sessions (C and H) hold a row each to put the steps in that order.
+test('inserting a section into a day that is not committed yet does not deadlock', async () => {
+  const uid = await newUser();
+  const [day, otherDay, yDay] = [randomUUID(), randomUUID(), randomUUID()];
+  const [x, y] = [randomUUID(), randomUUID()];
+  await admin.run(`insert into public.diary_day (id, user_id, local_date) values
+      ('${otherDay}', '${uid}', '2026-11-05'), ('${yDay}', '${uid}', '2026-11-06');
+    insert into public.diary_section (id, user_id, day_id, section, state) values
+      ('${y}', '${uid}', '${yDay}', 'pain', 'no_symptoms');`);
+  const a = await userSession('lock_order_a5', uid);
+  const b = await userSession('lock_order_b5', uid);
+  const c = await userSession('lock_order_c5', uid);
+  const h = new Session('lock_order_h5');
+
+  // C holds the id X in another day; A creates the day, not committed yet.
+  await c.run(`begin; insert into public.diary_section (id, day_id, section, state)
+    values ('${x}', '${otherDay}', 'general', 'as_usual');`);
+  await a.run(`begin; insert into public.diary_day (id, local_date) values ('${day}', '2026-11-07');`);
+  // B inserts X into the new day. Before the fix it waited for C's X without the day locked.
+  const insert = b.start(`insert into public.diary_section (id, day_id, section, state)
+    values ('${x}', '${day}', 'pain', 'no_symptoms');`);
+  await blockedOrDone('lock_order_b5', insert);
+  await a.run('commit;');
+  // H holds Y, so A's move of Y into the slot of B locks both days and then waits for Y.
+  await h.run(`begin; select 1 from public.diary_section where id = '${y}' for update;`);
+  const move = a.start(`begin; select public.save_change('diary_section', '${y}', 1, gen_random_uuid(), '{"day_id": "${day}"}') ->> 'status';`);
+  await blocked('lock_order_a5');
+  await c.run('rollback;');
+  await blockedOrDone('lock_order_b5', insert);
+  await h.run('commit;');
+  const moved = await move;
+  const committed = await a.run('commit;');
+  const inserted = await insert;
+  for (const s of [a, b, c, h]) s.close();
+
+  assert.notEqual(sqlstate(inserted), '40P01', `the insert deadlocked: ${inserted}`);
+  assert.notEqual(sqlstate(moved), '40P01', `the move deadlocked: ${moved}`);
+  assert.equal(lastLine(moved), 'saved', `the move is saved: ${moved}`);
+  assert.equal(sqlstate(committed), null, `the move is committed: ${committed}`);
+  assert.match(inserted, /SQLSTATE=23503 .*diary_section_day_id_user_id_fkey/, `the insert is refused, the day was not there yet: ${inserted}`);
+});
