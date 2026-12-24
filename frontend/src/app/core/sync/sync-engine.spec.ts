@@ -1,4 +1,4 @@
-import { memoryOutboxFactory, MemoryOutboxStore } from './outbox-store';
+import { memoryOutboxFactory } from './outbox-store';
 import { GateResult, SyncEngine } from './sync-engine';
 import { ConfirmedChange, OutboxEntry } from './sync-types';
 import { FakeServer } from './testing/fake-server';
@@ -78,7 +78,7 @@ describe('SyncEngine', () => {
     await engine.enqueueInsert('diary_day', day());
     await engine.flush();
     expect(server.calls).toEqual([]);
-    expect(outbox.data.get(USER)?.size).toBe(1);
+    expect(outbox.data.get(USER)?.rows.size).toBe(1);
     expect(engine.state()).toMatchObject({
       pending: 1,
       complete: false,
@@ -228,7 +228,8 @@ describe('SyncEngine', () => {
       day('44444444-4444-4444-8444-444444444444', '2027-01-05'),
     );
     await engine.flush();
-    expect(gate.refreshes).toBe(3);
+    // One refresh per operation (S-06): the second 401 pauses without refreshing again.
+    expect(gate.refreshes).toBe(2);
     expect(engine.state()).toMatchObject({ pending: 1, paused: ['needs-sign-in'] });
   });
 
@@ -237,7 +238,6 @@ describe('SyncEngine', () => {
     server.failNext('insert', {
       httpStatus: 400,
       code: '23514',
-      message: 'weight 999 is out of range',
     });
     const opId = await engine.enqueueInsert('body_reading', { id: ROW, weight_kg: 999 });
     await engine.flush();
@@ -383,10 +383,11 @@ describe('SyncEngine', () => {
 
   it("never opens or sends another user's entries", async () => {
     const outbox = memoryOutboxFactory();
-    const otherStore = await outbox.factory(OTHER);
+    await outbox.factory(OTHER);
     const foreign: OutboxEntry = {
       opId: 'foreign',
       seq: 1,
+      rev: 1,
       userId: OTHER,
       kind: 'insert',
       table: 'diary_day',
@@ -396,15 +397,16 @@ describe('SyncEngine', () => {
       dayId: null,
       createdAt: 1,
       attempts: 0,
+      missingDayAttempts: 0,
       nextAttemptAt: 0,
       state: 'pending',
       lastError: null,
       conflict: null,
     };
-    await otherStore.put(foreign);
+    outbox.data.get(OTHER)?.rows.set(foreign.opId, foreign);
     // Also one with the wrong user inside this user's store, which must be ignored.
-    const mine = await outbox.factory(USER);
-    await (mine as MemoryOutboxStore).put({ ...foreign, opId: 'misplaced' });
+    await outbox.factory(USER);
+    outbox.data.get(USER)?.rows.set('misplaced', { ...foreign, opId: 'misplaced' });
     const { engine, server } = await setup({ factory: outbox });
     await engine.flush();
     expect(outbox.opened.filter((u) => u === OTHER)).toHaveLength(1);

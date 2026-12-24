@@ -27,6 +27,14 @@ const TRANSIENT_SQLSTATES = new Set([
   '53300', // too_many_connections
 ]);
 
+/**
+ * Errors a retry will not fix even when they come with a 5xx: bad data (22), a broken rule
+ * (23), a bad request (42), a raised exception (P0) or an answer the app cannot read.
+ */
+function isPermanent(code: string): boolean {
+  return /^(22|23|42|P0)/.test(code) || code === 'malformed-response';
+}
+
 /** PostgREST codes for an expired or invalid access token. */
 const JWT_CODES = new Set(['PGRST301', 'PGRST302', 'PGRST303']);
 
@@ -53,19 +61,19 @@ export function classifyError(error: TransportError, kind: OpKind, table: SyncTa
   if (code === '23503' && kind === 'insert' && DAY_CHILD_TABLES.includes(table)) {
     return { kind: 'retry-limited' };
   }
-  if (httpStatus >= 500 && (!code || code.startsWith('PGRST'))) {
+  if (httpStatus >= 500 && !(code && isPermanent(code))) {
     return { kind: 'retry' };
   }
   return { kind: 'fail', code: code ?? String(httpStatus) };
 }
 
-/** 1 s, 2 s, 4 s … up to 5 min, each between 75 % and 125 % of that value. */
+/** 1 s, 2 s, 4 s … each between 75 % and 125 % of that value, and never more than 5 min. */
 export function backoffMs(attempts: number, random: () => number): number {
   const base = Math.min(300_000, 1000 * 2 ** Math.max(0, attempts - 1));
-  return Math.round(base * (0.75 + random() * 0.5));
+  return Math.min(300_000, Math.round(base * (0.75 + random() * 0.5)));
 }
 
-/** The server raises this message (23505) when an id was used by a row that was deleted. */
+/** A 23505 because the id was used by a row that was deleted. */
 export function isDeletedIdError(error: TransportError): boolean {
-  return error.code === '23505' && (error.message ?? '').includes('id belongs to a deleted row');
+  return error.code === '23505' && error.deletedId === true;
 }

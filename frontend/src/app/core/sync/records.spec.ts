@@ -10,6 +10,7 @@ function entry(patch: Partial<OutboxEntry>): OutboxEntry {
   return {
     opId: `op-${seq}`,
     seq,
+    rev: 1,
     userId: 'u',
     kind: 'save',
     table: 'body_reading',
@@ -19,6 +20,7 @@ function entry(patch: Partial<OutboxEntry>): OutboxEntry {
     dayId: null,
     createdAt: seq,
     attempts: 0,
+    missingDayAttempts: 0,
     nextAttemptAt: 0,
     state: 'pending',
     lastError: null,

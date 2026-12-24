@@ -109,6 +109,6 @@ describe('SyncService', () => {
     await service.flush();
     expect(outbox.opened).toEqual([A, B]);
     expect(server.calls).toEqual([]);
-    expect(outbox.data.get(A)?.size).toBe(1);
+    expect(outbox.data.get(A)?.rows.size).toBe(1);
   });
 });

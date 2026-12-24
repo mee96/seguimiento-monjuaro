@@ -38,6 +38,31 @@ export const SYNC_NOW = new InjectionToken<() => number>('SYNC_NOW', {
   factory: () => () => Date.now(),
 });
 
+/**
+ * A lock shared by every tab of the same browser profile (Web Locks API), so only one tab sends
+ * a user's outbox at a time. Where the browser has none, each tab sends on its own: the
+ * conditional writes of the outbox still keep a late tab from undoing another's work.
+ */
+export const SYNC_SEND_LOCK = new InjectionToken<
+  ((userId: string, fn: () => Promise<void>) => Promise<boolean>) | null
+>('SYNC_SEND_LOCK', {
+  providedIn: 'root',
+  factory: () => {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) {
+      return null;
+    }
+    return async (userId, fn) =>
+      locks.request(`monjuaro-sync-${userId}`, { ifAvailable: true }, async (lock) => {
+        if (!lock) {
+          return false;
+        }
+        await fn();
+        return true;
+      });
+  },
+});
+
 function toGate(state: SessionState): GateResult | null {
   switch (state) {
     case 'ready':
@@ -64,6 +89,7 @@ export class SyncService implements OnDestroy {
   private readonly openStore = inject(OUTBOX_STORE_FACTORY);
   private readonly transport = inject(SYNC_TRANSPORT);
   private readonly now = inject(SYNC_NOW);
+  private readonly sendLock = inject(SYNC_SEND_LOCK);
   private readonly stateSignal = signal<SyncState>(EMPTY_SYNC_STATE);
   private readonly confirmedSubject = new Subject<ConfirmedChange>();
   private readonly entriesSubject = new Subject<SyncTable>();
@@ -71,6 +97,8 @@ export class SyncService implements OnDestroy {
   private readonly subscription: Subscription;
   private engine: Promise<SyncEngine> | null = null;
   private engineUser: string | null = null;
+  /** Bumped whenever the outbox changes hands, so an outbox opened for an old session is dropped. */
+  private generation = 0;
   private detach: (() => void)[] = [];
 
   /** Counts, pauses and whether everything is on the server. */
@@ -168,6 +196,19 @@ export class SyncService implements OnDestroy {
     return this.withEngine(async (e) => e.resume(reason));
   }
 
+  /**
+   * Sign-out, step one (P7): stops sending, refuses new changes, waits for what was already
+   * being stored or sent and returns what is still only on this device, read again from it.
+   */
+  beginSignOut(): Promise<PendingSummaryItem[]> {
+    return this.withEngine((e) => e.beginSignOut());
+  }
+
+  /** She stays signed in: changes are accepted and sent again. */
+  cancelSignOut(): Promise<void> {
+    return this.withEngine(async (e) => e.cancelSignOut());
+  }
+
   /** Sends what can be sent now. Resolves when nothing more can be sent. */
   flush(): Promise<void> {
     return this.withEngine((e) => e.flush());
@@ -197,13 +238,17 @@ export class SyncService implements OnDestroy {
     if (userId !== this.engineUser) {
       await this.closeEngine();
       this.engineUser = userId;
-      this.engine = this.openEngine(userId);
+      this.engine = this.openEngine(userId, ++this.generation);
     }
-    const engine = await this.engine;
-    engine?.sessionChanged();
+    const opening = this.engine;
+    const engine = await opening;
+    if (opening === this.engine) {
+      engine?.sessionChanged();
+    }
   }
 
-  private async openEngine(userId: string): Promise<SyncEngine> {
+  private async openEngine(userId: string, generation: number): Promise<SyncEngine> {
+    const lock = this.sendLock;
     const engine = await SyncEngine.open({
       store: await this.openStore(userId),
       transport: this.transport,
@@ -215,7 +260,16 @@ export class SyncService implements OnDestroy {
         const handle = setTimeout(fn, ms);
         return () => clearTimeout(handle);
       },
+      // Checked right before every request: the client sends with whatever session is stored
+      // now, which another sign-in (here or in another tab) may have replaced.
+      currentUserId: () => (generation === this.generation ? readStoredUserId(this.store) : null),
+      sendLock: lock ? (fn) => lock(userId, fn) : undefined,
     });
+    if (generation !== this.generation) {
+      // The session changed while the outbox was opening: this one is not used.
+      engine.close();
+      throw new SyncError('closed');
+    }
     this.detach = [
       engine.onState((s) => this.stateSignal.set(s)),
       engine.onConfirmed((c) => this.confirmedSubject.next(c)),
@@ -228,6 +282,7 @@ export class SyncService implements OnDestroy {
     const current = this.engine;
     this.engine = null;
     this.engineUser = null;
+    this.generation += 1;
     for (const off of this.detach) {
       off();
     }

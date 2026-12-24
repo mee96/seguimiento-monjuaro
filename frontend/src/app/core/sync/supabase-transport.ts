@@ -16,10 +16,24 @@ interface PostgrestLikeError {
   readonly message?: string;
 }
 
+/** The server raises this message (23505) when an id was used by a row that was deleted. */
+const DELETED_ID_MESSAGE = 'id belongs to a deleted row';
+
 function toError(error: PostgrestLikeError | null, status: number): TransportError {
   const code = error?.code ? error.code : null;
-  // supabase-js reports a fetch that never got an answer with status 0.
-  return { httpStatus: status, code, message: error?.message ?? null };
+  // supabase-js reports a fetch that never got an answer with status 0. The message is read
+  // here once and dropped: it can quote the value that was refused.
+  const deletedId = code === '23505' && (error?.message ?? '').includes(DELETED_ID_MESSAGE);
+  return deletedId ? { httpStatus: status, code, deletedId } : { httpStatus: status, code };
+}
+
+/** Columns safe to send as filters: ids say nothing about her health. */
+function isIdColumn(column: string): boolean {
+  return column === 'id' || column.endsWith('_id');
+}
+
+function sameValue(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  return (a ?? null) === (b ?? null);
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -65,7 +79,7 @@ function toWriteResponse(data: unknown): WriteResponse | null {
 
 const MALFORMED: TransportResult<never> = {
   ok: false,
-  error: { httpStatus: 200, code: 'malformed-response', message: null },
+  error: { httpStatus: 200, code: 'malformed-response' },
 };
 
 /** Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call. */
@@ -76,7 +90,7 @@ export class SupabaseTransport implements SyncTransport {
     try {
       return await this.loadClient();
     } catch {
-      return { httpStatus: 0, code: null, message: null };
+      return { httpStatus: 0, code: null };
     }
   }
 
@@ -179,17 +193,22 @@ export class SupabaseTransport implements SyncTransport {
       return { ok: false, error: client };
     }
     let query = client.from(table).select('*');
+    const local: [string, JsonValue][] = [];
     for (const [column, value] of Object.entries(key)) {
-      query =
-        value === null
-          ? query.is(column, null)
-          : query.eq(column, value as string | number | boolean);
+      if (!isIdColumn(column)) {
+        local.push([column, value]);
+      } else if (value === null) {
+        query = query.is(column, null);
+      } else {
+        query = query.eq(column, value as string);
+      }
     }
-    const { data, error, status } = await query.limit(1).abortSignal(this.signal());
+    const { data, error, status } = await query.abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
-    const first: unknown = Array.isArray(data) ? data[0] : null;
-    return { ok: true, value: isObject(first) ? first : null };
+    const rows = Array.isArray(data) ? data.filter(isObject) : [];
+    const match = rows.find((row) => local.every(([c, v]) => sameValue(row[c], v)));
+    return { ok: true, value: match ?? null };
   }
 }
