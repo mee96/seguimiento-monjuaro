@@ -25,8 +25,53 @@
     </div>
     <section class="card">
       <h2>Medidas</h2>
-      <p>En preparación.</p>
+      <button routerLink="/registrar/medidas">Registrar medidas</button>
     </section>
+  </div>
+  <div class="grid">
+    @for (z of zones; track z.id) {
+      <section class="card">
+        <h3>{{ z.name }}</h3>
+        @if (z.latest) {
+          <strong>{{ cm(z.latest.valueCm) }} el {{ label(z.latest.measuredOn) }}</strong>
+          @if (z.base && z.latest !== z.base) {
+            <p>
+              Diferencia calculada frente a la línea base del {{ label(z.base.measuredOn) }}:
+              {{ change(z.latest, z.base) }}
+            </p>
+          }
+        } @else {
+          <p>{{ z.history.length ? 'Solo datos históricos' : 'Sin registrar' }}</p>
+        }
+        @if (z.history.length) {
+          <details>
+            <summary [attr.aria-label]="'Historial de ' + z.name">Historial</summary>
+            @for (r of z.history; track r.id) {
+              <section>
+                <strong
+                  >{{ label(r.measuredOn, { dateStyle: 'long' }) }} · {{ cm(r.valueCm) }}</strong
+                >
+                @if (r === z.base || r.isHistorical) {
+                  <div class="tags">
+                    <small>{{ r.isHistorical ? 'Histórico' : 'Línea base' }}</small>
+                  </div>
+                }
+                <button
+                  class="secondary"
+                  routerLink="/registrar/medidas"
+                  [info]="{ measuredOn: r.measuredOn, zoneId: z.id }"
+                  [attr.aria-label]="
+                    'Corregir ' + z.name + ' del ' + label(r.measuredOn, { dateStyle: 'long' })
+                  "
+                >
+                  Corregir
+                </button>
+              </section>
+            }
+          </details>
+        }
+      </section>
+    }
   </div>
   <h2>Pesajes</h2>
   <div class="grid">

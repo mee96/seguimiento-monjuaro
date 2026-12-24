@@ -2,6 +2,8 @@ import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ScreenHeader } from '../../shared/screen-header';
 import { local, label } from '../../shared/dates';
+import { MeasurementStore } from './measurement-store';
+import { summaries, cm, change } from './measurements';
 import { WeightStore } from './weight-store';
 import { groups, kg, dateOf, Reading, methods, scales, decimal, estimates } from './weight';
 
@@ -18,6 +20,10 @@ export class BodyPage {
   protected readonly base = this.store.firsts()[0];
   protected readonly latest = this.store.firsts().at(-1);
   protected readonly history = groups(this.store.rows(), this.zone);
+  protected readonly zones = summaries(inject(MeasurementStore).rows());
+  protected readonly cm = cm;
+  protected readonly change = change;
+  protected readonly label = label;
   protected readonly kg = kg;
   protected readonly dateOf = dateOf;
   protected readonly methods = methods;

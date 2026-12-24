@@ -1,6 +1,6 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit examples at `/registrar/peso`. Changes live in memory until reload. The app shell provides bottom navigation
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct example measurements for one or more zones on a local calendar day. Changes live in memory until reload. The app shell provides bottom navigation
 on phones and tablets and a side rail from 1024 px. Diary and treatment examples stay in memory and reset on reload.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
@@ -15,7 +15,7 @@ on phones and tablets and a side rail from 1024 px. Diary and treatment examples
 
 - `/acceso` (lazy password, TOTP verification and two-device setup) and
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
-  `/registrar/inyeccion`, `/registrar/peso`, `/cuerpo` and `/tratamiento` including
+  `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves

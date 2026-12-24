@@ -12,6 +12,13 @@ export const destinations = [
 
 export const routes: Routes = [
   {
+    path: 'registrar/medidas',
+    title: 'Medidas',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/body/measurement-form').then((m) => m.MeasurementForm),
+  },
+  {
     path: 'registrar/peso',
     title: 'Peso',
     canActivate: [requireReady],

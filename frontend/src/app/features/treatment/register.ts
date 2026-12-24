@@ -122,6 +122,11 @@ export class Register {
       url: '/registrar/peso',
       line: 'Peso de la báscula y, si la tienes, bioimpedancia.',
     },
-    { name: 'Medidas', icon: 'ruler' },
+    {
+      name: 'Medidas',
+      icon: 'ruler',
+      url: '/registrar/medidas',
+      line: 'Una zona o varias, en centímetros.',
+    },
   ];
 }

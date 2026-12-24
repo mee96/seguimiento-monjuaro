@@ -50,7 +50,7 @@ export function draft(zone: string, r?: Reading): Draft {
     notes: r?.notes ?? '',
   };
 }
-function parse(raw: string, min: number, max: number, places: number) {
+export function parse(raw: string, min: number, max: number, places: number) {
   const value = Number(raw.replace(',', '.'));
   return /^\d+(?:[.,]\d+)?$/.test(raw) &&
     (raw.split(/[.,]/)[1]?.length ?? 0) <= places &&
