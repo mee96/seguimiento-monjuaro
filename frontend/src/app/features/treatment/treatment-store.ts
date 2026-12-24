@@ -55,10 +55,16 @@ export class TreatmentStore {
   forDay(day: string) {
     return this.list().find((rx) => contains(rx, day));
   }
-  affected(id: string, start: string) {
-    return openDates(this.plans, this.records()).filter(
-      (p) => p.prescriptionId === id && p.plannedOn >= start,
+  replacement(
+    previous: Prescription,
+    start: string,
+  ): { end: string; unchanged: boolean; plans: PlannedDose[] } {
+    if (previous.endsOn && previous.endsOn < start)
+      return { end: previous.endsOn, unchanged: true, plans: [] };
+    const plans = openDates(this.plans, this.records()).filter(
+      (p) => p.prescriptionId === previous.id && p.plannedOn >= start,
     );
+    return { end: shift(start, -1), unchanged: false, plans };
   }
   applyPrescription(fields: PrescriptionFields, change: Change, decision?: Decision) {
     const errors: Partial<PrescriptionFields & { decision: string }> = validatePrescription(
@@ -69,16 +75,14 @@ export class TreatmentStore {
     if (Object.keys(errors).length) return errors;
     let list = this.list();
     if (change.mode === 'replace') {
-      const affected = this.affected(change.previous.id, fields.startsOn);
+      const { end, plans: affected } = this.replacement(change.previous, fields.startsOn);
       if (affected.length && !decision)
         return { decision: 'Elige qué hacer con las fechas previstas.' };
       if (decision === 'cancel')
         this.schedule.update((plans) =>
           plans.map((p) => (affected.includes(p) ? { ...p, status: 'cancelled' } : p)),
         );
-      list = list.map((rx) =>
-        rx.id === change.previous.id ? { ...rx, endsOn: shift(fields.startsOn, -1) } : rx,
-      );
+      list = list.map((rx) => (rx.id === change.previous.id ? { ...rx, endsOn: end } : rx));
     }
     const next: Prescription = {
       ...fields,

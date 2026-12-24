@@ -193,6 +193,81 @@ function render<T>(component: new () => T) {
 }
 
 describe('Treatment forms', () => {
+  it('keeps the gap after an already closed prescription in the preview and on submission', () => {
+    const store = setup({ mode: 'replace', id: 'sample' });
+    const previous = store.prescriptions()[0];
+    store.applyPrescription(
+      { ...fields, startsOn: previous.startsOn, endsOn: '2027-12-28' },
+      { mode: 'edit', previous },
+    );
+    const { root, change, click } = render(PrescriptionForm);
+    change('input', fields.medication);
+    change('[inputmode=decimal]', fields.doseMg);
+    change('[inputmode=numeric]', fields.intervalDays);
+    change('[type=date]', '2028-01-01');
+    expect(root.textContent).toContain('La pauta anterior ya termina el 28 de diciembre.');
+    expect(root.querySelector('[type=radio]')).toBeNull();
+    click('[type=submit]');
+    expect(store.forDay('2027-12-28')?.endsOn).toBe('2027-12-28');
+    expect(store.forDay('2027-12-29')).toBeUndefined();
+    expect(store.forDay('2027-12-31')).toBeUndefined();
+    expect(store.forDay('2028-01-01')?.startsOn).toBe('2028-01-01');
+  });
+  it('only suggests open dates of the current prescription and allows an explicit older one', () => {
+    const store = setup();
+    store.applyPrescription(
+      { ...fields, doseMg: '1,01' },
+      { mode: 'replace', previous: store.prescriptions()[0] },
+      'keep',
+    );
+    const { root, click, change } = render(Injection);
+    click('app-moment .time button');
+    const plan = root.querySelector<HTMLSelectElement>('#plan')!;
+    expect(plan.value).toBe('');
+    expect(plan.selectedOptions[0].text.trim()).toBe('Sin fecha prevista');
+    expect(root.textContent).toContain('La de tu pauta · 1,01 mg');
+    change('#plan', 'p3');
+    expect(plan.value).toBe('p3');
+    expect(root.textContent).toContain('La de tu pauta · 1 mg');
+    click('section:nth-child(2) .choices button');
+    click('section:nth-child(2) .choices:last-of-type button');
+    click('[type=submit]');
+    expect(store.records()[0]).toMatchObject({
+      prescriptionId: 'sample',
+      plannedDoseId: 'p3',
+      doseMg: 1,
+      prescribedDoseMg: 1,
+    });
+  });
+  it('retains the recorded dose when moving an injection to another planned date', () => {
+    const info = { edit: '' };
+    const store = setup(info);
+    info.edit = store.records()[0].id;
+    store.applyPrescription(
+      { ...fields, doseMg: '1,01' },
+      { mode: 'replace', previous: store.prescriptions()[0] },
+      'keep',
+    );
+    const current = store.prescriptions()[1];
+    store.addDates(current, [today], 'manual');
+    const plannedDoseId = store.plans.find((p) => p.plannedOn === today)!.id;
+    const { root, change, click } = render(Injection);
+    change('#plan', plannedDoseId);
+    expect(root.textContent).toContain('La de tu pauta · 1,01 mg');
+    expect(root.querySelector<HTMLInputElement>('[inputmode=decimal]')?.value).toBe('1');
+    click('[type=submit]');
+    expect(root.textContent).toContain('Indica el motivo del cambio.');
+    expect(store.records()[0].plannedDoseId).toBe('p0');
+    change('textarea:not(#notes)', 'Ejemplo');
+    click('[type=submit]');
+    expect(store.records()[0]).toMatchObject({
+      plannedDoseId,
+      prescriptionId: current.id,
+      doseMg: 1,
+      prescribedDoseMg: 1.01,
+      doseNote: 'Ejemplo',
+    });
+  });
   it('shows past and future ranges and offers creation only without a current or future prescription', () => {
     const store = setup();
     const previous = store.prescriptions()[0];
@@ -202,7 +277,8 @@ describe('Treatment forms', () => {
     );
     const { root, fixture } = render(TreatmentPage);
     expect(root.textContent).toContain('Pautas anteriores');
-    expect(root.textContent).toContain('Todavía no hay ninguna pauta.');
+    expect(root.textContent).toContain('No hay ninguna pauta vigente.');
+    expect(root.textContent).not.toContain('Todavía no hay ninguna pauta.');
     expect(root.textContent).toContain('Crear pauta');
     store.applyPrescription({ ...fields, startsOn: shift(today, 1) }, { mode: 'create' });
     fixture.detectChanges();
@@ -224,7 +300,14 @@ describe('Treatment forms', () => {
     click('app-moment .time button');
     expect(root.textContent).toContain('La de tu pauta · 1,01 mg');
     click('[type=submit]');
+    expect(root.querySelector<HTMLInputElement>('[inputmode=decimal]')?.value).toBe('1');
+    expect(root.textContent).toContain('Indica el motivo del cambio.');
+    expect(store.records()[2].prescriptionId).toBe('sample');
+    change('textarea:not(#notes)', 'Ejemplo');
+    click('[type=submit]');
     expect(store.records()[2]).toMatchObject({
+      doseMg: 1,
+      doseNote: 'Ejemplo',
       prescriptionId: store.prescriptions()[1].id,
       prescribedDoseMg: 1.01,
       notes: 'Ejemplo',
@@ -311,6 +394,7 @@ describe('Treatment forms', () => {
     );
     const { root, click, change } = render(Injection);
     click('app-moment .time button');
+    change('#plan', 'p3');
     click('section > .time button.secondary');
     change('[inputmode=decimal]', '1');
     change('#plan', '');
@@ -325,9 +409,9 @@ describe('Treatment forms', () => {
       { ...fields, startsOn: shift(today, 1) },
       { mode: 'edit', previous: store.prescriptions()[0] },
     );
-    const { root, click, change } = render(Injection);
+    const { root, click } = render(Injection);
     click('app-moment .time button');
-    change('#plan', '');
+    expect(root.querySelector<HTMLSelectElement>('#plan')?.value).toBe('');
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
       'No hay ninguna pauta en esa fecha.',
     );

@@ -1,7 +1,7 @@
 import { Component, computed, signal } from '@angular/core';
 import { ScreenHeader } from '../../shared/screen-header';
 import { LeaveDialog } from '../../shared/leave-dialog';
-import { label, shift } from './dates';
+import { label } from './dates';
 import { Change, Decision, PrescriptionFields, validDay } from './prescriptions';
 import { TreatmentForm } from './treatment-form';
 
@@ -43,7 +43,7 @@ export class PrescriptionForm extends TreatmentForm {
       start <= this.change.previous.startsOn
     )
       return null;
-    return { end: shift(start, -1), plans: this.store.affected(this.change.previous.id, start) };
+    return this.store.replacement(this.change.previous, start);
   });
   protected readonly groups: {
     key: keyof PrescriptionFields;

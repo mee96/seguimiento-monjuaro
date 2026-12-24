@@ -26,7 +26,13 @@
           <button type="button" (click)="prescription('replace', rx.id)">Nueva pauta</button>
         </div>
       } @else {
-        <p>Todavía no hay ninguna pauta.</p>
+        <p>
+          {{
+            store.prescriptions().length
+              ? 'No hay ninguna pauta vigente.'
+              : 'Todavía no hay ninguna pauta.'
+          }}
+        </p>
         <button type="button" (click)="prescription('create')">Crear pauta</button>
       }
       <button class="secondary dates" type="button" (click)="dates()">Fechas previstas</button>

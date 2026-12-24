@@ -95,13 +95,27 @@ export class Injection extends TreatmentForm {
 
   protected patch(fields: Partial<Draft>) {
     if (fields.plannedDoseId !== undefined) this.manual = true;
-    if (fields.day !== undefined && !this.manual)
-      fields.plannedDoseId = nearest(fields.day, this.plans);
+    if (fields.day !== undefined && !this.manual) {
+      const current = this.store.forDay(fields.day);
+      fields.plannedDoseId = current
+        ? nearest(
+            fields.day,
+            this.plans.filter((plan) => plan.prescriptionId === current.id),
+          )
+        : null;
+    }
     if (fields.day !== undefined || fields.time !== undefined) fields.occurrence ??= null;
     if (fields.dose !== undefined) this.manualDose = true;
     const draft = { ...this.draft(), ...fields };
-    if (!this.manualDose) draft.dose = this.doseFor(draft)?.toLocaleString('es-ES') ?? '';
+    if (!this.original && !this.manualDose)
+      draft.dose = this.doseFor(draft)?.toLocaleString('es-ES') ?? '';
     this.draft.set(draft);
+    if (
+      this.original &&
+      this.prescribed() !== undefined &&
+      doseValue(draft.dose) !== this.prescribed()
+    )
+      this.changing.set(true);
     if (Object.keys(this.errors()).length) this.errors.set(this.check().errors);
   }
 

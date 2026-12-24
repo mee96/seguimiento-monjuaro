@@ -46,7 +46,11 @@
   </div>
   @if (replacement(); as previous) {
     <div class="card full" aria-live="polite">
-      <strong>La pauta anterior terminará el {{ label(previous.end) }}.</strong>
+      @if (previous.unchanged) {
+        <strong>La pauta anterior ya termina el {{ label(previous.end) }}.</strong>
+      } @else {
+        <strong>La pauta anterior terminará el {{ label(previous.end) }}.</strong>
+      }
       @if (previous.plans.length) {
         <p>Fechas previstas de la pauta anterior</p>
         <ul>
