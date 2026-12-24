@@ -19,6 +19,21 @@ export const routes: Routes = [
     loadComponent: () => import('./features/body/weigh-in').then((m) => m.WeighIn),
   },
   {
+    path: 'tratamiento/fechas',
+    title: 'Fechas previstas',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/treatment/planned-dates').then((m) => m.PlannedDates),
+  },
+  {
+    path: 'tratamiento/pauta',
+    title: 'Pauta',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () =>
+      import('./features/treatment/prescription').then((m) => m.PrescriptionForm),
+  },
+  {
     path: 'registrar/inyeccion',
     title: 'Inyección',
     canActivate: [requireReady],

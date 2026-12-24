@@ -1,40 +1,21 @@
 import { Moment } from '../../shared/moment';
 import { LeaveDialog } from '../../shared/leave-dialog';
-import {
-  afterNextRender,
-  Component,
-  computed,
-  ElementRef,
-  inject,
-  Injector,
-  signal,
-  viewChild,
-} from '@angular/core';
-import { Router } from '@angular/router';
-import { SessionService } from '../../core/auth/session.service';
+import { Component, computed, signal } from '@angular/core';
+import { TreatmentForm } from './treatment-form';
 import { ScreenHeader } from '../../shared/screen-header';
 import { momentFields, label, local } from './dates';
 import { doseValue, Draft, nearest, openDates, sides, sites, validate } from './treatment';
-import { TreatmentStore } from './treatment-store';
 
 @Component({
   selector: 'app-injection',
   imports: [ScreenHeader, Moment, LeaveDialog],
   templateUrl: './injection.html',
-  styleUrl: '../../shared/form.scss',
+  styleUrls: ['../../shared/form.scss', './layout.scss'],
 })
-export class Injection {
-  private readonly router = inject(Router);
-  private readonly session = inject(SessionService);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly injector = inject(Injector);
-  private readonly dialog = viewChild.required(LeaveDialog);
-  private readonly store = inject(TreatmentStore);
+export class Injection extends TreatmentForm {
   private readonly info = this.router.currentNavigation()?.extras.info as
     { edit?: string; plan?: string } | undefined;
   protected readonly original = this.store.records().find((a) => a.id === this.info?.edit);
-  protected readonly rx = this.store.prescription;
-  protected readonly prescribed = this.original?.prescribedDoseMg ?? this.rx.doseMg;
   protected readonly zone = this.original?.administeredTz ?? this.store.zone();
   protected readonly plans = openDates(this.store.plans, this.store.records(), this.original?.id);
   protected readonly label = label;
@@ -62,25 +43,54 @@ export class Injection {
   });
   private readonly initial = this.createDraft();
   protected readonly draft = signal(this.initial);
-  protected readonly changing = signal(!!this.original && this.original.doseMg !== this.prescribed);
+  protected readonly rx = computed(() => this.resolve(this.draft()));
+  protected readonly prescribed = computed(() => this.doseFor(this.draft()));
+  private manualDose = !!this.original && this.original.doseMg !== this.original.prescribedDoseMg;
+  protected readonly changing = signal(this.manualDose);
+  private resolve(d: Draft) {
+    if (
+      this.original &&
+      d.day === this.initial.day &&
+      d.plannedDoseId === this.original.plannedDoseId
+    )
+      return this.store.prescriptions().find((rx) => rx.id === this.original?.prescriptionId);
+    if (!d.plannedDoseId) return this.store.forDay(d.day);
+    const plan = this.plans.find((p) => p.id === d.plannedDoseId);
+    return this.store.prescriptions().find((rx) => rx.id === plan?.prescriptionId);
+  }
+  private doseFor(d: Draft) {
+    const rx = this.resolve(d);
+    return this.original && rx?.id === this.original.prescriptionId
+      ? this.original.prescribedDoseMg
+      : rx?.doseMg;
+  }
+  protected treatment() {
+    void this.router.navigateByUrl('/tratamiento');
+  }
+
   protected readonly reason = computed(() => {
     const dose = doseValue(this.draft().dose);
-    return (dose !== null && dose !== this.prescribed) || !!this.draft().doseNote;
+    return (
+      (dose !== null && this.prescribed() !== undefined && dose !== this.prescribed()) ||
+      !!this.draft().doseNote
+    );
   });
   protected readonly errors = signal<Partial<Record<keyof Draft, string>>>({});
   protected manual = !!this.original || !!this.info?.plan;
-  private submitted = false;
+
   private createDraft(): Draft {
     const a = this.original;
-    return {
+    const draft: Draft = {
       ...momentFields(a ? new Date(a.administeredAt) : undefined, this.zone),
       plannedDoseId: a ? a.plannedDoseId : (this.info?.plan ?? null),
-      dose: String(a?.doseMg ?? this.prescribed).replace('.', ','),
+      dose: a?.doseMg.toLocaleString('es-ES') ?? '',
       doseNote: a?.doseNote ?? '',
       site: a?.site ?? null,
       side: a?.side ?? null,
       notes: a?.notes ?? '',
     };
+    if (!a) draft.dose = this.doseFor(draft)?.toLocaleString('es-ES') ?? '';
+    return draft;
   }
 
   protected patch(fields: Partial<Draft>) {
@@ -88,34 +98,43 @@ export class Injection {
     if (fields.day !== undefined && !this.manual)
       fields.plannedDoseId = nearest(fields.day, this.plans);
     if (fields.day !== undefined || fields.time !== undefined) fields.occurrence ??= null;
-    this.draft.update((d) => ({ ...d, ...fields }));
+    if (fields.dose !== undefined) this.manualDose = true;
+    const draft = { ...this.draft(), ...fields };
+    if (!this.manualDose) draft.dose = this.doseFor(draft)?.toLocaleString('es-ES') ?? '';
+    this.draft.set(draft);
     if (Object.keys(this.errors()).length) this.errors.set(this.check().errors);
   }
 
   private check() {
-    return validate(this.draft(), this.zone, this.store.now(), this.prescribed, this.plans);
+    return validate(this.draft(), this.zone, this.store.now(), this.prescribed(), this.plans);
   }
   protected submit() {
     if (this.submitted) return;
     const { errors, moment, dose } = this.check();
     const d = this.draft();
     this.errors.set(errors);
-    if (Object.keys(errors).length || !d.site || !d.side || dose === null) {
-      afterNextRender(
-        () => this.host.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-        { injector: this.injector },
-      );
+    const rx = this.rx();
+    const prescribed = this.prescribed();
+    if (
+      Object.keys(errors).length ||
+      !d.site ||
+      !d.side ||
+      dose === null ||
+      !rx ||
+      prescribed === undefined
+    ) {
+      this.focusError();
       return;
     }
     this.submitted = true;
     this.store.apply({
       id: this.original?.id ?? crypto.randomUUID(),
-      prescriptionId: this.original?.prescriptionId ?? this.rx.id,
+      prescriptionId: rx.id,
       plannedDoseId: d.plannedDoseId,
       administeredAt: new Date(moment).toISOString(),
       administeredTz: this.zone,
       doseMg: dose,
-      prescribedDoseMg: this.prescribed,
+      prescribedDoseMg: prescribed,
       site: d.site,
       side: d.side,
       doseNote: d.doseNote,
@@ -123,13 +142,7 @@ export class Injection {
     });
     void this.router.navigateByUrl('/tratamiento', { info: this.original ? 'edited' : 'added' });
   }
-  canLeave() {
-    if (
-      this.submitted ||
-      this.session.state !== 'ready' ||
-      JSON.stringify(this.initial) === JSON.stringify(this.draft())
-    )
-      return true;
-    return this.dialog().ask();
+  protected dirty() {
+    return JSON.stringify(this.initial) !== JSON.stringify(this.draft());
   }
 }

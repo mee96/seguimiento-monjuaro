@@ -1,0 +1,19 @@
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 2.75rem;
+}
+.option input {
+  flex: none;
+  width: 1.35rem;
+  min-height: 1.35rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--c-morado);
+}
+input[type='date']:focus-within {
+  outline: 3px solid var(--c-noche);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--c-superficie);
+}

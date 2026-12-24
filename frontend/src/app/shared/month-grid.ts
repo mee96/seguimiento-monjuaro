@@ -80,7 +80,9 @@ export interface CalendarCell {
     }
     button:has(app-icon) {
       position: relative;
-      padding-top: 1.1rem;
+    }
+    .month:has(app-icon) button {
+      padding-block: 1.1rem var(--space-6);
     }
     app-icon {
       position: absolute;

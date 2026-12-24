@@ -1,0 +1,338 @@
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { SessionService } from '../../core/auth/session.service';
+import { shift } from './dates';
+import { TreatmentPage } from './treatment-page';
+import { Injection } from './injection';
+import { PlannedDates } from './planned-dates';
+import { PrescriptionForm } from './prescription';
+import { generateDates, PrescriptionFields, validatePrescription } from './prescriptions';
+import { NOW, TreatmentStore, ZONE } from './treatment-store';
+
+const today = '2027-12-01';
+const fields: PrescriptionFields = {
+  medication: 'Medicamento de ejemplo',
+  doseMg: '1',
+  intervalDays: '7',
+  startsOn: today,
+  endsOn: '',
+  prescribedBy: '',
+  notes: '',
+};
+const rx = { ...fields, id: 'example', doseMg: 1, intervalDays: 7, endsOn: null };
+const check = (patch: Partial<PrescriptionFields>) =>
+  validatePrescription({ ...fields, ...patch }, [], { mode: 'create' });
+
+describe('Prescription fields', () => {
+  it('accepts inclusive limits and a one-day range', () => {
+    expect(check({ medication: 'M', doseMg: '0,01', intervalDays: '1', endsOn: today })).toEqual(
+      {},
+    );
+    expect(
+      check({
+        medication: 'M'.repeat(120),
+        doseMg: '999,99',
+        intervalDays: '31',
+        prescribedBy: 'P'.repeat(120),
+        notes: 'N'.repeat(2000),
+      }),
+    ).toEqual({});
+  });
+  it('rejects empty, malformed and out-of-range values', () => {
+    const invalid = {
+      medication: ['', '  ', 'M'.repeat(121)],
+      doseMg: ['', '0', '-1', '1,001', '1000', '1e2'],
+      intervalDays: ['', '0', '32', '1.1', '-1'],
+      startsOn: ['', '2027-02-29', '2027-13-01'],
+      endsOn: ['2027-11-31', '2027-11-30'],
+      prescribedBy: ['P'.repeat(121)],
+      notes: ['N'.repeat(2001)],
+    };
+    for (const [key, values] of Object.entries(invalid))
+      for (const value of values) expect(check({ [key]: value })).toHaveProperty(key);
+  });
+  it('rejects shared endpoints, enclosing ranges and open ends', () => {
+    const closed = { ...rx, endsOn: '2027-12-10' };
+    for (const [startsOn, endsOn] of [
+      ['2027-11-30', today],
+      ['2027-12-10', ''],
+      ['2027-11-01', '2028-01-01'],
+      ['2027-11-01', ''],
+    ])
+      expect(
+        validatePrescription({ ...fields, startsOn, endsOn }, [closed], { mode: 'create' })
+          .startsOn,
+      ).toBe('Ya hay una pauta en esas fechas.');
+    expect(
+      validatePrescription({ ...fields, startsOn: '2027-12-11' }, [closed], { mode: 'create' }),
+    ).toEqual({});
+    expect(
+      validatePrescription({ ...fields, startsOn: '2028-01-01' }, [rx], { mode: 'create' })
+        .startsOn,
+    ).toBeTruthy();
+    expect(validatePrescription(fields, [rx], { mode: 'replace', previous: rx }).startsOn).toBe(
+      'La nueva pauta debe empezar después que la anterior.',
+    );
+  });
+});
+
+describe('Calendar generation', () => {
+  it('uses the interval, checks both bounds and refuses to truncate', () => {
+    const last = shift(today, 59 * 7);
+    const closed = { ...rx, endsOn: last };
+    const { days } = generateDates(closed, today, last);
+    expect(days).toHaveLength(60);
+    expect(days[1]).toBe('2027-12-08');
+    expect(days[59]).toBe(last);
+    expect(generateDates(rx, today, shift(last, 7)).errors.last).toBeTruthy();
+    expect(generateDates(closed, shift(today, -1), today).errors.first).toBeTruthy();
+    expect(generateDates(closed, today, shift(last, 1)).errors.last).toBeTruthy();
+    expect(generateDates(rx, last, today).errors.last).toBeTruthy();
+    expect(generateDates(rx, today, today).days).toEqual([today]);
+  });
+  it.each([
+    ['2027-03-27', '2027-03-28', '2027-03-29'],
+    ['2027-10-30', '2027-10-31', '2027-11-01'],
+    ['2027-12-31', '2028-01-01', '2028-01-02'],
+    ['2028-02-28', '2028-02-29', '2028-03-01'],
+  ])('keeps local calendar days from %s', (first, middle, last) => {
+    expect(generateDates({ ...rx, startsOn: first, intervalDays: 1 }, first, last).days).toEqual([
+      first,
+      middle,
+      last,
+    ]);
+  });
+});
+
+function setup(info?: unknown) {
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: NOW, useValue: () => new Date(today + 'T12:00Z') },
+      { provide: ZONE, useValue: () => 'Europe/Madrid' },
+      { provide: SessionService, useValue: { state: 'ready' } },
+      {
+        provide: Router,
+        useValue: { currentNavigation: () => ({ extras: { info } }), navigateByUrl: vi.fn() },
+      },
+    ],
+  });
+  return TestBed.inject(TreatmentStore);
+}
+
+describe('Prescription changes', () => {
+  it.each(['cancel', 'keep'] as const)(
+    'requires an explicit choice to %s open dates only',
+    (decision) => {
+      const store = setup();
+      const records = structuredClone(store.records());
+      const before = structuredClone(store.plans);
+      const previous = store.prescriptions()[0];
+      const change = { mode: 'replace', previous } as const;
+      const next = { ...fields, startsOn: shift(today, -20) };
+      expect(store.applyPrescription(next, change).decision).toBeTruthy();
+      expect(store.plans).toEqual(before);
+      expect(store.prescriptions()).toEqual([previous]);
+      expect(store.applyPrescription(next, change, decision)).toEqual({});
+      expect(store.prescriptions()[0].endsOn).toBe(shift(today, -21));
+      expect(store.plans).toEqual(
+        before.map((p, i) => (i >= 3 && decision === 'cancel' ? { ...p, status: 'cancelled' } : p)),
+      );
+      expect(store.records()).toEqual(records);
+    },
+  );
+  it('can correct or replace with no remaining dates, preserving snapshots', () => {
+    const store = setup();
+    const records = structuredClone(store.records());
+    const previous = store.prescriptions()[0];
+    expect(
+      store.applyPrescription(
+        { ...fields, doseMg: '1,01', startsOn: previous.startsOn },
+        { mode: 'edit', previous },
+      ),
+    ).toEqual({});
+    expect(
+      store.applyPrescription(
+        { ...fields, startsOn: shift(today, 34) },
+        { mode: 'replace', previous: store.prescriptions()[0] },
+      ),
+    ).toEqual({});
+    expect(store.records()).toEqual(records);
+    expect(store.forDay(shift(today, 33))?.doseMg).toBe(1.01);
+    expect(store.forDay(shift(today, 34))?.doseMg).toBe(1);
+  });
+  it('blocks duplicate, cancelled and out-of-range dates even when added by hand', () => {
+    const store = setup();
+    const previous = store.prescriptions()[0];
+    for (const day of [store.plans[2].plannedOn, store.plans[3].plannedOn, shift(today, -24)])
+      expect(store.addDates(previous, [day], 'manual')).toBe(false);
+    expect(store.addDates(previous, [today], 'manual')).toBe(true);
+    const added = store.plans.find((p) => p.plannedOn === today)!;
+    expect(added.source).toBe('manual');
+    store.toggle(added);
+    expect(store.plans[4].status).toBe('cancelled');
+    store.toggle(store.plans[4]);
+    expect(store.plans[4].status).toBe('planned');
+  });
+});
+
+function render<T>(component: new () => T) {
+  const fixture = TestBed.createComponent(component);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const change = (selector: string, value: string) => {
+    const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+    input.value = value;
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input'));
+    fixture.detectChanges();
+  };
+  const click = (selector: string) => {
+    root.querySelector<HTMLElement>(selector)!.click();
+    fixture.detectChanges();
+  };
+  return { root, change, click, fixture };
+}
+
+describe('Treatment forms', () => {
+  it('shows past and future ranges and offers creation only without a current or future prescription', () => {
+    const store = setup();
+    const previous = store.prescriptions()[0];
+    store.applyPrescription(
+      { ...fields, startsOn: previous.startsOn, endsOn: shift(today, -1) },
+      { mode: 'edit', previous },
+    );
+    const { root, fixture } = render(TreatmentPage);
+    expect(root.textContent).toContain('Pautas anteriores');
+    expect(root.textContent).toContain('Todavía no hay ninguna pauta.');
+    expect(root.textContent).toContain('Crear pauta');
+    store.applyPrescription({ ...fields, startsOn: shift(today, 1) }, { mode: 'create' });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Próxima pauta');
+    expect(root.textContent).not.toContain('Crear pauta');
+  });
+  it('keeps the original prescription when editing notes and switches on a new real day', () => {
+    const info = { edit: '' };
+    const store = setup(info);
+    info.edit = store.records()[2].id;
+    store.applyPrescription(
+      { ...fields, startsOn: shift(today, -10), doseMg: '1,01' },
+      { mode: 'replace', previous: store.prescriptions()[0] },
+      'keep',
+    );
+    const { root, click, change } = render(Injection);
+    change('#notes', 'Ejemplo');
+    expect(root.textContent).toContain('La de tu pauta · 1 mg');
+    click('app-moment .time button');
+    expect(root.textContent).toContain('La de tu pauta · 1,01 mg');
+    click('[type=submit]');
+    expect(store.records()[2]).toMatchObject({
+      prescriptionId: store.prescriptions()[1].id,
+      prescribedDoseMg: 1.01,
+      notes: 'Ejemplo',
+    });
+  });
+  it('resets the choice if a different start changes the affected dates', () => {
+    const store = setup({ mode: 'replace', id: 'sample' });
+    const { root, click, change } = render(PrescriptionForm);
+    change('[type=date]', today);
+    expect(root.textContent).toContain('La pauta anterior terminará el 30 de noviembre.');
+    expect(root.querySelector('input:checked')).toBeNull();
+    click('input[type=radio]');
+    expect(root.querySelector('input:checked')).toBeTruthy();
+    change('[type=date]', shift(today, 6));
+    expect(root.querySelector('input:checked')).toBeNull();
+    expect(store.prescriptions()).toHaveLength(1);
+  });
+  it('starts blank, focuses the first error and preserves notes', async () => {
+    setup();
+    const { root, change, click, fixture } = render(PrescriptionForm);
+    expect([...root.querySelectorAll('input')].every((i) => !i.value)).toBe(true);
+    change('textarea', 'Ejemplo');
+    click('[type=submit]');
+    await fixture.whenStable();
+    expect(root.querySelectorAll('[role=alert]')).toHaveLength(4);
+    expect(document.activeElement).toBe(root.querySelector('input'));
+    expect(root.querySelector('textarea')?.value).toBe('Ejemplo');
+  });
+  it('reviews existing and cancelled dates, invalidates the review and adds only checked dates', () => {
+    const store = setup();
+    const { root, change, click } = render(PlannedDates);
+    const first = '#generated label:nth-of-type(2) input';
+    const last = '#generated label:nth-of-type(3) input';
+    change('#generated select', 'sample');
+    change(first, shift(today, -9));
+    change(last, shift(today, 47));
+    click('#generated [type=submit]');
+    expect(root.querySelectorAll('input:disabled')).toHaveLength(7);
+    expect(root.querySelector('#generated')?.textContent).toContain('Cancelada');
+    expect(root.querySelector('#generated')?.textContent).toContain('Ya prevista');
+    expect(store.plans).toHaveLength(9);
+    change(last, shift(today, 48));
+    expect(root.querySelector('[type=checkbox]')).toBeNull();
+    click('#generated [type=submit]');
+    click('input:checked');
+    expect(root.querySelector('#generated button[type=button]')?.textContent).toContain('1 fecha');
+    click('input:checked');
+    expect(root.querySelector<HTMLButtonElement>('#generated button[type=button]')?.disabled).toBe(
+      true,
+    );
+    click('#generated label:last-of-type input');
+    click('#generated button[type=button]');
+    expect(store.plans).toHaveLength(10);
+    expect(store.plans.at(-1)).toMatchObject({ plannedOn: shift(today, 47), source: 'generated' });
+  });
+  it('keeps the previous prescription for a late injection and never changes plans', () => {
+    const store = setup({ plan: 'p3' });
+    store.applyPrescription(
+      { ...fields, doseMg: '1,01' },
+      { mode: 'replace', previous: store.prescriptions()[0] },
+      'keep',
+    );
+    const plans = structuredClone(store.plans);
+    const { root, click } = render(Injection);
+    click('app-moment .time button');
+    expect(root.textContent).toContain('La de tu pauta · 1 mg');
+    click('section:nth-child(2) .choices button');
+    click('section:nth-child(2) .choices:last-of-type button');
+    click('[type=submit]');
+    expect(store.records()[0]).toMatchObject({
+      plannedDoseId: 'p3',
+      prescriptionId: 'sample',
+      prescribedDoseMg: 1,
+    });
+    store.toggle(store.plans[3]);
+    expect(store.plans).toEqual(plans);
+  });
+  it('uses the real day without a plan and requires a reason for a manual dose after switching', () => {
+    const store = setup();
+    store.applyPrescription(
+      { ...fields, doseMg: '1,01' },
+      { mode: 'replace', previous: store.prescriptions()[0] },
+      'keep',
+    );
+    const { root, click, change } = render(Injection);
+    click('app-moment .time button');
+    click('section > .time button.secondary');
+    change('[inputmode=decimal]', '1');
+    change('#plan', '');
+    expect(root.textContent).toContain('Pauta: 1,01 mg');
+    click('[type=submit]');
+    expect(root.textContent).toContain('Indica el motivo del cambio.');
+    expect(root.querySelector<HTMLInputElement>('[inputmode=decimal]')?.value).toBe('1');
+  });
+  it('blocks a day without a prescription and offers the guarded treatment link', () => {
+    const store = setup();
+    store.applyPrescription(
+      { ...fields, startsOn: shift(today, 1) },
+      { mode: 'edit', previous: store.prescriptions()[0] },
+    );
+    const { root, click, change } = render(Injection);
+    click('app-moment .time button');
+    change('#plan', '');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain(
+      'No hay ninguna pauta en esa fecha.',
+    );
+    expect(root.querySelector('a')?.getAttribute('href')).toBe('/tratamiento');
+    click('[type=submit]');
+    expect(store.records()).toHaveLength(3);
+  });
+});

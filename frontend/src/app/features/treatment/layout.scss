@@ -1,0 +1,33 @@
+.content,
+.stack {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-16);
+}
+.content {
+  margin: auto;
+  max-width: 42rem;
+}
+.full {
+  grid-column: 1/-1;
+}
+@media (min-width: 1024px) {
+  @container (min-width:44rem) {
+    .content {
+      max-width: 72rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+}
+@media (width < 1024px) {
+  select,
+  a,
+  input,
+  button,
+  textarea {
+    scroll-margin-block: var(--space-16) 7rem;
+  }
+}

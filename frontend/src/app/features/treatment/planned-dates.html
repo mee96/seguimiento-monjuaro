@@ -1,0 +1,102 @@
+<app-screen-header heading="Fechas previstas" subtitle="Datos de ejemplo" texture="checks" />
+<div class="content">
+  <p class="full">
+    Son recordatorios de tu pauta. Una fecha prevista nunca cuenta como inyección puesta.
+  </p>
+  <div class="stack">
+    @for (form of forms; track form.id) {
+      @let id = form.id;
+      @let f = fields[id];
+      @let e = errors[id];
+      <form class="card" [id]="id" novalidate (submit)="$event.preventDefault(); submit(id)">
+        <h2>{{ form.title }}</h2>
+        <label
+          >Pauta
+          <select
+            #rx
+            [value]="f.prescription"
+            [attr.aria-invalid]="!!e.prescription"
+            (change)="patch(id, 'prescription', rx.value)"
+          >
+            <option value="">Elige una pauta</option>
+            @for (p of store.prescriptions(); track p.id) {
+              <option [value]="p.id">
+                {{ label(p.startsOn, { dateStyle: 'medium' }) }}
+              </option>
+            }
+          </select></label
+        >
+        @if (prescription(f.prescription); as selected) {
+          <p>
+            {{ selected.medication }} · Cada {{ selected.intervalDays }} días<br />Desde el
+            {{ label(selected.startsOn, { dateStyle: 'long' }) }}
+            @if (selected.endsOn) {
+              hasta el {{ label(selected.endsOn, { dateStyle: 'long' }) }}
+            }
+          </p>
+        }
+        @if (e.prescription) {
+          <p role="alert">{{ e.prescription }}</p>
+        }
+        <label
+          >{{ id === 'generated' ? 'Primera fecha' : 'Fecha'
+          }}<input
+            type="date"
+            #first
+            [value]="f.first"
+            [attr.aria-invalid]="!!e.first"
+            (input)="patch(id, 'first', first.value)"
+        /></label>
+        @if (e.first) {
+          <p role="alert">{{ e.first }}</p>
+        }
+        @if (id === 'generated') {
+          <label
+            >Última fecha<input
+              type="date"
+              #last
+              [value]="f.last"
+              [attr.aria-invalid]="!!e.last"
+              (input)="patch(id, 'last', last.value)"
+          /></label>
+          @if (e.last) {
+            <p role="alert">{{ e.last }}</p>
+          }
+        }
+        <button type="submit">
+          {{ id === 'generated' ? 'Ver fechas' : 'Añadir a los datos de ejemplo' }}
+        </button>
+        @if (id === 'generated' && review().length) {
+          @for (row of review(); track row.day) {
+            <label class="option"
+              ><input
+                type="checkbox"
+                [checked]="row.checked"
+                [disabled]="!!row.status"
+                (change)="toggle(row)"
+              />{{ label(row.day, { dateStyle: 'long' }) }} {{ row.status }}</label
+            >
+          }
+          <button type="button" [disabled]="!checked().length" (click)="add()">
+            Añadir {{ checked().length }} {{ checked().length === 1 ? 'fecha' : 'fechas' }} a los
+            datos de ejemplo
+          </button>
+        }
+      </form>
+    }
+  </div>
+  <section class="stack" aria-label="Fechas previstas" aria-live="polite">
+    @for (item of plans(); track item.plan.id) {
+      <div class="card">
+        <strong>{{ label(item.plan.plannedOn, { dateStyle: 'long' }) }}</strong>
+        <p>{{ item.status }}</p>
+        @if (!item.covered) {
+          <button class="secondary" type="button" (click)="store.toggle(item.plan)">
+            {{ item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha' }}
+          </button>
+        }
+      </div>
+    }
+  </section>
+</div>
+<app-leave-dialog />
