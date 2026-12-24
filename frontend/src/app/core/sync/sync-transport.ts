@@ -46,7 +46,12 @@ export interface SyncTransport {
   ): Promise<TransportResult<WriteResponse>>;
   /** The row with this id, or null when none is visible. */
   readById(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
-  /** Every visible row matching every column of filter, oldest first. */
+  /**
+   * A transport that only sends as this user, or fails with code 'wrong-user'. Optional: a
+   * transport without it (the test fake) sends as whoever it is.
+   */
+  forOwner?(userId: string): SyncTransport;
+  /** Every visible row matching every column of filter, oldest first, all pages. */
   list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>>;
   /**
    * The row matching every column of key, or null. Only id columns go to the server; the other

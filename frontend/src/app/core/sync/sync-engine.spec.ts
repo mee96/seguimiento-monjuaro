@@ -3,6 +3,11 @@ import { GateResult, SyncEngine } from './sync-engine';
 import { ConfirmedChange, OutboxEntry } from './sync-types';
 import { FakeServer } from './testing/fake-server';
 
+/** The revision of the conflict as the screen would show it. */
+function revOf(engine: SyncEngine, opId: string): number {
+  return engine.conflicts().find((c) => c.opId === opId)?.rev ?? -1;
+}
+
 const USER = '00000000-0000-4000-8000-00000000000a';
 const OTHER = '00000000-0000-4000-8000-00000000000b';
 const DAY = '11111111-1111-4111-8111-111111111111';
@@ -100,6 +105,7 @@ describe('SyncEngine', () => {
         kind: 'save',
         rowId: ROW,
         type: 'changed',
+        rev: expect.any(Number),
         local: { weight_kg: 69 },
         server: expect.objectContaining({ weight_kg: 71, version: 2 }),
       },
@@ -113,7 +119,7 @@ describe('SyncEngine', () => {
     server.touch('body_reading', ROW, { weight_kg: 71 });
     const opId = await engine.enqueueSave('body_reading', ROW, 1, { weight_kg: 69 });
     await engine.flush();
-    await engine.resolveKeepMine(opId);
+    await engine.resolveKeepMine(opId, revOf(engine, opId));
     await engine.flush();
     expect(server.rows('body_reading').get(ROW)).toMatchObject({ weight_kg: 69, version: 3 });
     expect(engine.state().complete).toBe(true);
@@ -125,7 +131,7 @@ describe('SyncEngine', () => {
     server.touch('body_reading', ROW, { weight_kg: 71 });
     const opId = await engine.enqueueSave('body_reading', ROW, 1, { weight_kg: 69 });
     await engine.flush();
-    await engine.resolveKeepServer(opId);
+    await engine.resolveKeepServer(opId, revOf(engine, opId));
     expect(server.rows('body_reading').get(ROW)).toMatchObject({ weight_kg: 71 });
     expect(engine.state().complete).toBe(true);
   });
@@ -342,7 +348,7 @@ describe('SyncEngine', () => {
       }),
     ]);
     expect(server.calls.some((c) => c.table === 'diary_section')).toBe(false);
-    await engine.resolveKeepServer(dayOp);
+    await engine.resolveKeepServer(dayOp, revOf(engine, dayOp));
     await engine.flush();
     expect(server.rows('diary_section').get(SECTION)).toMatchObject({ day_id: serverDay });
     expect(engine.state().complete).toBe(true);
@@ -353,7 +359,9 @@ describe('SyncEngine', () => {
     server.deletedIds.add(DAY);
     const opId = await engine.enqueueInsert('diary_day', day());
     await engine.flush();
-    await expect(engine.resolveKeepMine(opId)).rejects.toMatchObject({ code: 'cannot-keep-mine' });
+    await expect(engine.resolveKeepMine(opId, revOf(engine, opId))).rejects.toMatchObject({
+      code: 'cannot-keep-mine',
+    });
   });
 
   it('does not send while locked or signing out, and nothing is deleted', async () => {
@@ -398,6 +406,7 @@ describe('SyncEngine', () => {
       createdAt: 1,
       attempts: 0,
       missingDayAttempts: 0,
+      refreshedAt: null,
       nextAttemptAt: 0,
       state: 'pending',
       lastError: null,

@@ -44,14 +44,18 @@ export interface SyncEngineDeps {
    */
   readonly currentUserId?: () => string | null;
   /**
-   * Runs fn while holding a lock shared by every tab of this user, or resolves false at once
-   * when another tab holds it. Without it, this engine is the only sender.
+   * Runs fn while holding a lock shared by every tab of this user. Without wait, resolves false
+   * at once when another tab holds it; with wait, waits for it. Without it, this engine is the
+   * only sender.
    */
-  readonly sendLock?: (fn: () => Promise<void>) => Promise<boolean>;
+  readonly sendLock?: (fn: () => Promise<void>, wait: boolean) => Promise<boolean>;
 }
 
 /** How long a tab waits before trying again when another tab is sending. */
 export const LOCK_RETRY_MS = 2000;
+
+/** After a 401, the session is refreshed at most once per entry in this time, in any tab. */
+export const REFRESH_WINDOW_MS = 10 * 60_000;
 
 export interface ChildOptions {
   /** Required for diary_section and diary_symptom. */
@@ -112,6 +116,8 @@ export class SyncEngine {
   private readonly writes = new Set<Promise<unknown>>();
   /** Sign-out has begun: no new entry is accepted until it is cancelled. */
   private signingOut = false;
+  /** A write about the entry just sent was refused by the store (another tab, sign-out). */
+  private refused = false;
   private running: Promise<void> | null = null;
   private again = false;
   private cancelTimer: (() => void) | null = null;
@@ -119,7 +125,6 @@ export class SyncEngine {
   private gatePause: 'needs-totp' | 'needs-sign-in' | null = null;
   /** The server refused for the session: hold until the session changes, so it does not loop. */
   private held = false;
-  private readonly refreshed = new Set<string>();
   private readonly stateListeners = new Set<(state: SyncState) => void>();
   private readonly confirmedListeners = new Set<(change: ConfirmedChange) => void>();
   private readonly entryListeners = new Set<(table: SyncTable) => void>();
@@ -243,6 +248,7 @@ export class SyncEngine {
         kind: e.kind,
         rowId: e.rowId,
         type: e.conflict?.type ?? 'changed',
+        rev: e.rev,
         local: e.payload,
         server: e.conflict?.serverRow ?? null,
       }));
@@ -259,11 +265,12 @@ export class SyncEngine {
     }));
   }
 
-  /** Her choice in a "changed" conflict: send her change again on top of the server version. */
-  async resolveKeepMine(opId: string): Promise<void> {
-    // Read again first: she may have chosen already in another tab.
-    await this.reload();
-    const entry = this.conflictEntry(opId);
+  /**
+   * Her choice in a "changed" conflict: send her change again on top of the server version.
+   * rev is the one of the conflict she was shown (SyncConflict.rev).
+   */
+  async resolveKeepMine(opId: string, rev: number): Promise<void> {
+    const entry = await this.choiceEntry(opId, rev);
     const serverVersion = versionOf(entry.conflict?.serverRow ?? null);
     if (entry.conflict?.type !== 'changed' || entry.kind === 'insert' || serverVersion === null) {
       throw new SyncError('cannot-keep-mine');
@@ -288,9 +295,8 @@ export class SyncEngine {
    * server row: sections and symptoms of a duplicated day point to the server day, and changes
    * to the duplicated row become conflicts on the server row, so none is dropped without a choice.
    */
-  async resolveKeepServer(opId: string): Promise<void> {
-    await this.reload();
-    const entry = this.conflictEntry(opId);
+  async resolveKeepServer(opId: string, rev: number): Promise<void> {
+    const entry = await this.choiceEntry(opId, rev);
     const server = entry.conflict?.serverRow ?? null;
     const serverId = server?.['id'];
     // Every move and the removal are one write: all of it is stored, or none of it.
@@ -331,6 +337,7 @@ export class SyncEngine {
 
   /** Sends a failed entry again, from the first attempt. */
   async retryFailed(opId: string): Promise<void> {
+    await this.refuseWhileSigningOut();
     await this.reload();
     const entry = this.entries.find((e) => e.opId === opId);
     if (!entry) {
@@ -340,6 +347,8 @@ export class SyncEngine {
       await this.update(entry, {
         state: 'pending',
         attempts: 0,
+        missingDayAttempts: 0,
+        refreshedAt: null,
         nextAttemptAt: this.deps.now(),
         lastError: null,
       });
@@ -370,17 +379,22 @@ export class SyncEngine {
   async beginSignOut(): Promise<PendingSummaryItem[]> {
     this.signingOut = true;
     this.pause('signing-out');
+    // Shared by every tab: from here no tab can add, confirm or resolve an entry.
+    await this.deps.store.setSigningOut(true);
     while (this.running || this.writes.size > 0) {
       await Promise.allSettled([this.running, ...this.writes]);
     }
+    // Wait for a send another tab may have under way, then read what is left.
+    await this.deps.sendLock?.(async () => undefined, true);
     await this.reload();
     this.loaded = true;
     this.emit();
     return this.pendingSummary();
   }
 
-  /** She chose not to sign out: changes are accepted and sent again. */
-  cancelSignOut(): void {
+  /** She chose not to sign out: changes are accepted and sent again, in every tab. */
+  async cancelSignOut(): Promise<void> {
+    await this.deps.store.setSigningOut(false);
     this.resume('signing-out');
   }
 
@@ -415,7 +429,7 @@ export class SyncEngine {
           } while (this.again && !this.closed);
         };
         const lock = this.deps.sendLock;
-        if (lock && !(await lock(work))) {
+        if (lock && !(await lock(work, false))) {
           // Another tab of this user is sending this outbox: try again in a moment.
           this.schedule(LOCK_RETRY_MS);
         } else if (!lock) {
@@ -470,7 +484,20 @@ export class SyncEngine {
       if (!this.canSend()) {
         break;
       }
+      if (await this.deps.store.isSigningOut()) {
+        // Another tab is signing out: wait until it signs out or she cancels.
+        this.schedule(LOCK_RETRY_MS);
+        return;
+      }
+      this.refused = false;
       await this.send(next);
+      if (this.refused) {
+        // What the store holds changed under this send: read it again later, not in a loop.
+        this.again = false;
+        this.schedule(LOCK_RETRY_MS);
+        this.emit();
+        return;
+      }
     }
     this.emit();
   }
@@ -638,13 +665,21 @@ export class SyncEngine {
         }
         return;
       }
+      case 'pause-sign-in':
+        await this.update(entry, { lastError: code });
+        this.hold('needs-sign-in');
+        return;
       case 'refresh': {
-        if (this.refreshed.has(entry.opId)) {
-          // Refreshed once already and still refused: she has to sign in again.
+        const now = this.deps.now();
+        if (entry.refreshedAt !== null && now - entry.refreshedAt < REFRESH_WINDOW_MS) {
+          // Refreshed for this entry already (here or in another tab) and still refused.
           this.hold('needs-sign-in');
           return;
         }
-        this.refreshed.add(entry.opId);
+        // Stored first, so another tab or a reload does not refresh again for it.
+        if (!(await this.update(entry, { refreshedAt: now }))) {
+          return;
+        }
         const gate = await this.deps.gate.refresh();
         if (gate !== 'ready') {
           this.hold(gate);
@@ -833,6 +868,7 @@ export class SyncEngine {
       createdAt: now,
       attempts: 0,
       missingDayAttempts: 0,
+      refreshedAt: null,
       nextAttemptAt: now,
       state: 'pending',
       lastError: null,
@@ -870,6 +906,7 @@ export class SyncEngine {
       const next: OutboxEntry = { ...entry, ...patch, rev: entry.rev + 1 };
       this.entries = this.entries.map((e) => (e.opId === entry.opId ? next : e));
     } else {
+      this.refused = true;
       await this.reload();
     }
     this.emit();
@@ -884,8 +921,8 @@ export class SyncEngine {
     ]);
     if (stored) {
       this.entries = this.entries.filter((e) => e.opId !== entry.opId);
-      this.refreshed.delete(entry.opId);
     } else {
+      this.refused = true;
       await this.reload();
     }
     this.emit();
@@ -905,6 +942,26 @@ export class SyncEngine {
         ? { ...e, nextAttemptAt: known.nextAttemptAt }
         : e;
     });
+  }
+
+  private async refuseWhileSigningOut(): Promise<void> {
+    if (this.signingOut || (await this.deps.store.isSigningOut())) {
+      throw new SyncError('signing-out');
+    }
+  }
+
+  /**
+   * The conflict she answers, read again from the device. Refused if it is not the one she was
+   * shown: another tab resolved it, or it became a new conflict on a newer server version.
+   */
+  private async choiceEntry(opId: string, rev: number): Promise<OutboxEntry> {
+    await this.refuseWhileSigningOut();
+    await this.reload();
+    const entry = this.conflictEntry(opId);
+    if (entry.rev !== rev) {
+      throw new SyncError('conflict-changed');
+    }
+    return entry;
   }
 
   private conflictEntry(opId: string): OutboxEntry {

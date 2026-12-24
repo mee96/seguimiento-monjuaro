@@ -9,6 +9,8 @@ export type ErrorAction =
   | { readonly kind: 'retry-limited' }
   /** The access token expired: refresh the session once, then send again. */
   | { readonly kind: 'refresh' }
+  /** The session is another user's, or there is none: she has to sign in as the owner. */
+  | { readonly kind: 'pause-sign-in' }
   /** Refused by RLS or the MFA policy: a new TOTP is needed. */
   | { readonly kind: 'pause-totp' }
   /** A unique rule on insert: find out whether it is a retry, a deleted id or a duplicate. */
@@ -43,6 +45,9 @@ export const MISSING_DAY_ATTEMPTS = 5;
 
 export function classifyError(error: TransportError, kind: OpKind, table: SyncTable): ErrorAction {
   const { httpStatus, code } = error;
+  if (code === 'wrong-user' || code === 'no-session') {
+    return { kind: 'pause-sign-in' };
+  }
   if (httpStatus === 0 || httpStatus === 408 || httpStatus === 429) {
     return { kind: 'retry' };
   }

@@ -1,9 +1,10 @@
 import { NewOutboxEntry, OutboxStore, OutboxStoreFactory, OutboxWrite } from './outbox-store';
-import { OutboxEntry } from './sync-types';
+import { OutboxEntry, SyncError } from './sync-types';
 
 const STORE = 'entries';
 const META = 'meta';
 const SEQ_KEY = 'seq';
+const SIGNING_OUT_KEY = 'signingOut';
 
 /** One database per user (7.1). The name only prevents app mistakes: it is not a security boundary (7.5). */
 export function outboxDatabaseName(userId: string): string {
@@ -28,7 +29,12 @@ function done(tx: IDBTransaction): Promise<boolean> {
 
 /** Entries written by version 1 of the database have no revision or day counter yet. */
 function normalise(entry: OutboxEntry): OutboxEntry {
-  return { ...entry, rev: entry.rev ?? 0, missingDayAttempts: entry.missingDayAttempts ?? 0 };
+  return {
+    ...entry,
+    rev: entry.rev ?? 0,
+    missingDayAttempts: entry.missingDayAttempts ?? 0,
+    refreshedAt: entry.refreshedAt ?? null,
+  };
 }
 
 class IndexedDbOutboxStore implements OutboxStore {
@@ -56,14 +62,26 @@ class IndexedDbOutboxStore implements OutboxStore {
     const entries = tx.objectStore(STORE);
     const meta = tx.objectStore(META);
     let stored: OutboxEntry | null = null;
+    let refused = false;
     const write = (last: number) => {
       stored = { ...entry, seq: last + 1, rev: 1 };
       meta.put(last + 1, SEQ_KEY);
       entries.put(stored);
     };
-    const readSeq = meta.get(SEQ_KEY);
-    readSeq.onsuccess = () => {
-      const last: unknown = readSeq.result;
+    const flag = meta.get(SIGNING_OUT_KEY);
+    flag.onsuccess = () => {
+      if (flag.result === true) {
+        refused = true;
+        tx.abort();
+        return;
+      }
+      readSeqThenWrite();
+    };
+    const readSeqThenWrite = () => {
+      const readSeq = meta.get(SEQ_KEY);
+      readSeq.onsuccess = () => onSeq(readSeq.result);
+    };
+    const onSeq = (last: unknown) => {
       if (typeof last === 'number') {
         write(last);
         return;
@@ -73,6 +91,9 @@ class IndexedDbOutboxStore implements OutboxStore {
       all.onsuccess = () => write(all.result.reduce((max, e) => Math.max(max, e.seq), 0));
     };
     await done(tx);
+    if (refused) {
+      throw new SyncError('signing-out');
+    }
     if (!stored) {
       throw new Error('indexeddb');
     }
@@ -80,7 +101,10 @@ class IndexedDbOutboxStore implements OutboxStore {
   }
 
   async commit(writes: readonly OutboxWrite[]): Promise<boolean> {
-    const tx = this.db.transaction(STORE, 'readwrite', { durability: 'strict' });
+    if (writes.length === 0) {
+      return true;
+    }
+    const tx = this.db.transaction([STORE, META], 'readwrite', { durability: 'strict' });
     const entries = tx.objectStore(STORE);
     let checked = 0;
     let stale = false;
@@ -93,9 +117,13 @@ class IndexedDbOutboxStore implements OutboxStore {
         }
       }
     };
-    if (writes.length === 0) {
-      return true;
-    }
+    const flag = tx.objectStore(META).get(SIGNING_OUT_KEY);
+    flag.onsuccess = () => {
+      if (flag.result === true && !stale) {
+        stale = true;
+        tx.abort();
+      }
+    };
     for (const w of writes) {
       const opId = w.op === 'replace' ? w.entry.opId : w.opId;
       const read = entries.get(opId) as IDBRequest<OutboxEntry | undefined>;
@@ -116,6 +144,17 @@ class IndexedDbOutboxStore implements OutboxStore {
       };
     }
     return done(tx);
+  }
+
+  async setSigningOut(on: boolean): Promise<void> {
+    const tx = this.db.transaction(META, 'readwrite', { durability: 'strict' });
+    tx.objectStore(META).put(on, SIGNING_OUT_KEY);
+    await done(tx);
+  }
+
+  async isSigningOut(): Promise<boolean> {
+    const tx = this.db.transaction(META, 'readonly');
+    return (await request(tx.objectStore(META).get(SIGNING_OUT_KEY))) === true;
   }
 
   close(): void {

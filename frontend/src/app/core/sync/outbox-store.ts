@@ -1,4 +1,4 @@
-import { OutboxEntry } from './sync-types';
+import { OutboxEntry, SyncError } from './sync-types';
 
 /** A new entry, before the store gives it its place in the queue and its first revision. */
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'rev'>;
@@ -15,6 +15,9 @@ export type OutboxWrite =
  * Writes are conditional: commit applies all its steps or none, and only if every entry is
  * still stored with the revision the caller read. A tab that answers late therefore cannot
  * bring back an entry another tab confirmed, nor undo a choice she made in another tab.
+ *
+ * While sign-out is under way (a flag shared by every tab), add throws SyncError('signing-out')
+ * and commit changes nothing, so the list shown on the sign-out screen stays as it was read.
  */
 export interface OutboxStore {
   readonly userId: string;
@@ -22,8 +25,13 @@ export interface OutboxStore {
   list(): Promise<OutboxEntry[]>;
   /** Stores a new entry with the next place in the queue, shared by every tab. */
   add(entry: NewOutboxEntry): Promise<OutboxEntry>;
-  /** true when every step was applied; false when nothing was, because an entry had changed. */
+  /**
+   * true when every step was applied; false when nothing was, because an entry had changed or
+   * sign-out is under way.
+   */
   commit(writes: readonly OutboxWrite[]): Promise<boolean>;
+  setSigningOut(on: boolean): Promise<void>;
+  isSigningOut(): Promise<boolean>;
   close(): void;
 }
 
@@ -34,6 +42,7 @@ export type OutboxStoreFactory = (userId: string) => Promise<OutboxStore>;
 export interface MemoryOutboxData {
   readonly rows: Map<string, OutboxEntry>;
   seq: number;
+  signingOut?: boolean;
 }
 
 /** In-memory outbox for tests. Two stores opened on the same data behave like two tabs. */
@@ -50,6 +59,9 @@ export class MemoryOutboxStore implements OutboxStore {
   }
 
   async add(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    if (this.data.signingOut) {
+      throw new SyncError('signing-out');
+    }
     this.data.seq += 1;
     const stored: OutboxEntry = { ...entry, seq: this.data.seq, rev: 1 };
     this.data.rows.set(stored.opId, structuredClone(stored));
@@ -58,6 +70,9 @@ export class MemoryOutboxStore implements OutboxStore {
 
   async commit(writes: readonly OutboxWrite[]): Promise<boolean> {
     const rows = this.data.rows;
+    if (this.data.signingOut) {
+      return false;
+    }
     for (const w of writes) {
       const opId = w.op === 'replace' ? w.entry.opId : w.opId;
       if (rows.get(opId)?.rev !== w.expectedRev) {
@@ -72,6 +87,14 @@ export class MemoryOutboxStore implements OutboxStore {
       }
     }
     return true;
+  }
+
+  async setSigningOut(on: boolean): Promise<void> {
+    this.data.signingOut = on;
+  }
+
+  async isSigningOut(): Promise<boolean> {
+    return this.data.signingOut === true;
   }
 
   close(): void {

@@ -100,6 +100,8 @@ export interface OutboxEntry {
   readonly attempts: number;
   /** Answers saying the day of this section or symptom is not on the server yet (23503). */
   readonly missingDayAttempts: number;
+  /** When the session was last refreshed after a 401 for this entry, in any tab; or null. */
+  readonly refreshedAt: number | null;
   readonly nextAttemptAt: number;
   readonly state: EntryState;
   /** An error code (SQLSTATE or HTTP status) only, never values. */
@@ -152,6 +154,11 @@ export interface SyncConflict {
   readonly kind: OpKind;
   readonly rowId: string;
   readonly type: ConflictType;
+  /**
+   * The revision she is shown. A choice is only applied to this revision: if the conflict
+   * changed since (another tab, a newer server version), the choice is refused.
+   */
+  readonly rev: number;
   /** The change kept on this device. */
   readonly local: JsonObject | null;
   readonly server: JsonObject | null;
@@ -166,7 +173,13 @@ export interface ConfirmedChange {
 
 export class SyncError extends Error {
   constructor(
-    readonly code: 'not-found' | 'not-a-conflict' | 'cannot-keep-mine' | 'closed' | 'signing-out',
+    readonly code:
+      | 'not-found'
+      | 'not-a-conflict'
+      | 'conflict-changed'
+      | 'cannot-keep-mine'
+      | 'closed'
+      | 'signing-out',
   ) {
     super(code);
     this.name = 'SyncError';

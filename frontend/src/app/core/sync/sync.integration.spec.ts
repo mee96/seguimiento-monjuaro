@@ -167,7 +167,7 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
           server: expect.objectContaining({ mood: 4, version: 3 }),
         }),
       ]);
-      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId);
+      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId, b.engine.conflicts()[0].rev);
 
       // Device B creates the same day with another id: a duplicate, with the server day found.
       await b.engine.enqueueInsert('diary_day', {
@@ -182,7 +182,7 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
           server: expect.objectContaining({ id: dayId }),
         }),
       ]);
-      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId);
+      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId, b.engine.conflicts()[0].rev);
 
       // Delete the section, then the day on top of what A knows: the delete of the day is rebased.
       await a.engine.enqueueDelete('diary_section', sectionId, 1, { dayId });

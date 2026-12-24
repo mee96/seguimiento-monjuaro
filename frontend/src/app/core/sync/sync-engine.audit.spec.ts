@@ -8,6 +8,11 @@ import { FakeServer } from './testing/fake-server';
 
 // Regression tests for the independent audit of the sync engine (findings S-01 to S-15).
 
+/** The revision of the conflict as the screen would show it. */
+function revOf(engine: SyncEngine, opId: string): number {
+  return engine.conflicts().find((c) => c.opId === opId)?.rev ?? -1;
+}
+
 const USER = '00000000-0000-4000-8000-00000000000a';
 const OTHER = '00000000-0000-4000-8000-00000000000b';
 const DAY = '11111111-1111-4111-8111-111111111111';
@@ -217,8 +222,10 @@ describe('SyncEngine, audit regressions', () => {
     const opId = await tabA.engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
     await tabA.engine.flush(); // conflict
     const tabB = await setup({ factory, server, ids: 'b' });
-    await tabB.engine.resolveKeepServer(opId);
-    await expect(tabA.engine.resolveKeepMine(opId)).rejects.toThrow(SyncError);
+    await tabB.engine.resolveKeepServer(opId, revOf(tabB.engine, opId));
+    await expect(tabA.engine.resolveKeepMine(opId, revOf(tabA.engine, opId))).rejects.toThrow(
+      SyncError,
+    );
     expect(factory.data.get(USER)?.rows.size).toBe(0);
   });
 
@@ -279,10 +286,14 @@ describe('SyncEngine, audit regressions', () => {
         userId: inner.userId,
         list: () => inner.list(),
         commit: (w) => inner.commit(w),
+        setSigningOut: (on) => inner.setSigningOut(on),
+        isSigningOut: () => inner.isSigningOut(),
         close: () => inner.close(),
+        // The entry is in the transaction; the disk is slow to confirm it.
         add: async (e) => {
+          const stored = await inner.add(e);
           await write.promise;
-          return inner.add(e);
+          return stored;
         },
       }),
       gate: async () => 'needs-totp',
@@ -378,12 +389,142 @@ describe('SyncEngine, audit regressions', () => {
       server: expect.objectContaining({ id: 'server-zone' }),
     });
   });
+
+  // ---- Limited check of the fixes (second round) -------------------------------------------
+
+  it('S-04: an old choice is refused when the conflict changed since she saw it', async () => {
+    const factory = memoryOutboxFactory();
+    const server = new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1, version: 2 });
+    const tabA = await setup({ factory, server });
+    const opId = await tabA.engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    await tabA.engine.flush(); // conflict with v2, shown in tab A
+    const seenInA = revOf(tabA.engine, opId);
+    server.touch('diary_day', DAY, { mood: 2 }); // another device: v3
+    const tabB = await setup({ factory, server, ids: 'b' });
+    await tabB.engine.resolveKeepMine(opId, revOf(tabB.engine, opId));
+    await tabB.engine.flush(); // new conflict, with v3
+    await expect(tabA.engine.resolveKeepMine(opId, seenInA)).rejects.toMatchObject({
+      code: 'conflict-changed',
+    });
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 2, version: 3 });
+  });
+
+  it('S-14: while signing out, nothing can be resolved, retried or added in any tab', async () => {
+    const factory = memoryOutboxFactory();
+    const server = new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1, version: 2 });
+    const tabA = await setup({ factory, server });
+    const opId = await tabA.engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    await tabA.engine.flush();
+    const tabB = await setup({ factory, server, ids: 'b' });
+    const summary = await tabA.engine.beginSignOut();
+    expect(summary).toHaveLength(1);
+    await expect(tabA.engine.resolveKeepServer(opId, revOf(tabA.engine, opId))).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    await expect(tabB.engine.resolveKeepServer(opId, revOf(tabB.engine, opId))).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    await expect(tabB.engine.retryFailed(opId)).rejects.toThrow(new SyncError('signing-out'));
+    await expect(tabB.engine.enqueueInsert('body_reading', { id: ROW })).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    expect(await tabA.engine.beginSignOut()).toEqual(summary);
+    await tabA.engine.cancelSignOut();
+    await tabB.engine.enqueueInsert('body_reading', { id: ROW });
+    await tabB.engine.flush();
+    expect(server.rows('body_reading').has(ROW)).toBe(true);
+  });
+
+  it('S-14: another tab sends nothing while one is signing out', async () => {
+    const factory = memoryOutboxFactory();
+    const tabA = await setup({ factory, gate: async () => 'needs-totp' });
+    await tabA.engine.enqueueInsert('diary_day', day());
+    const tabB = await setup({ factory, ids: 'b' });
+    await tabA.engine.beginSignOut();
+    await tabB.engine.flush();
+    expect(tabB.server.calls).toEqual([]);
+    expect(factory.data.get(USER)?.rows.size).toBe(1);
+  });
+
+  it('S-03: a request refused as another user pauses for sign-in and keeps the entry', async () => {
+    const { engine, server } = await setup();
+    server.failNext('insert', { httpStatus: 401, code: 'wrong-user' });
+    await engine.enqueueInsert('diary_day', day());
+    await engine.flush();
+    expect(engine.state()).toMatchObject({ pending: 1, paused: ['needs-sign-in'] });
+    expect(server.rows('diary_day').size).toBe(0);
+  });
+
+  it('S-06: a reopened outbox does not refresh again for the same entry', async () => {
+    const factory = memoryOutboxFactory();
+    const first = await setup({ factory });
+    first.server.failNext('insert', { httpStatus: 401 });
+    first.gate.queue = ['ready', 'needs-sign-in'];
+    await first.engine.enqueueInsert('diary_day', day());
+    await first.engine.flush();
+    expect(first.gate.refreshes).toBe(1);
+    first.engine.close();
+    const second = await setup({ factory });
+    second.server.failNext('insert', { httpStatus: 401 });
+    await second.engine.flush();
+    expect(second.gate.refreshes).toBe(0);
+    expect(second.engine.state().paused).toEqual(['needs-sign-in']);
+  });
+
+  it('S-08: a manual retry gets a fresh set of tries for a missing day', async () => {
+    const { engine, later } = await setup();
+    const opId = await engine.enqueueInsert('diary_section', {
+      id: SECTION,
+      day_id: DAY,
+      section: 'pain',
+    });
+    for (let i = 0; i < 5; i++) {
+      await later();
+    }
+    expect(engine.state().failed).toBe(1);
+    await engine.retryFailed(opId);
+    await engine.flush();
+    expect(engine.state()).toMatchObject({ pending: 1, failed: 0 });
+  });
+
+  it('S-14: a send whose confirmation the store refuses is not repeated in a loop', async () => {
+    const { engine, server, timers } = await setup({
+      store: (inner) => ({
+        userId: inner.userId,
+        list: () => inner.list(),
+        add: (e) => inner.add(e),
+        commit: async () => false, // another tab began signing out after the check
+        setSigningOut: (on) => inner.setSigningOut(on),
+        isSigningOut: () => inner.isSigningOut(),
+        close: () => inner.close(),
+      }),
+    });
+    await engine.enqueueInsert('diary_day', day());
+    await engine.flush();
+    expect(server.calls.filter((c) => c.call === 'insert')).toHaveLength(1);
+    expect(timers).toContain(LOCK_RETRY_MS);
+    expect(engine.state().pending).toBe(1);
+  });
 });
 
 describe('SupabaseTransport, audit regressions', () => {
-  /** A stand-in for the query builder that records what would go in the URL. */
-  function client(result: { data: unknown; error: unknown; status: number }) {
+  /**
+   * A stand-in for supabase-js that records what would go in the URL and the headers. results
+   * are returned one per request, the last one repeating.
+   */
+  function client(
+    result:
+      | { data: unknown; error: unknown; status: number }
+      | { data: unknown; error: unknown; status: number }[],
+    session: { userId: string; token: string } | null = { userId: USER, token: 'token-a' },
+  ) {
+    const results = Array.isArray(result) ? [...result] : [result];
     const filters: string[] = [];
+    const headers: string[] = [];
+    const ranges: string[] = [];
+    let requests = 0;
     const builder = {
       select: () => builder,
       insert: () => builder,
@@ -391,10 +532,31 @@ describe('SupabaseTransport, audit regressions', () => {
       is: (column: string) => (filters.push(`${column} is null`), builder),
       limit: () => builder,
       order: () => builder,
-      abortSignal: () => Promise.resolve(result),
+      range: (from: number, to: number) => (ranges.push(`${from}-${to}`), builder),
+      setHeader: (name: string, value: string) => (headers.push(`${name}: ${value}`), builder),
+      abortSignal: () => {
+        requests += 1;
+        return Promise.resolve(results.length > 1 ? results.shift() : results[0]);
+      },
     };
-    const fake = { from: () => builder, rpc: () => builder };
-    return { filters, load: async () => fake as unknown as SupabaseClient };
+    const fake = {
+      from: () => builder,
+      rpc: () => builder,
+      auth: {
+        getSession: async () => ({
+          data: {
+            session: session ? { user: { id: session.userId }, access_token: session.token } : null,
+          },
+        }),
+      },
+    };
+    return {
+      filters,
+      headers,
+      ranges,
+      requests: () => requests,
+      load: async () => fake as unknown as SupabaseClient,
+    };
   }
 
   it('S-15: sends only id columns as filters and compares the rest on the device', async () => {
@@ -425,5 +587,35 @@ describe('SupabaseTransport, audit regressions', () => {
       error: { httpStatus: 409, code: '23505', deletedId: true },
     });
     expect(JSON.stringify(result)).not.toContain('78.4');
+  });
+  it('S-03: sends with the token of the session it checked, and only as the owner', async () => {
+    const own = client({ data: [day()], error: null, status: 201 });
+    await new SupabaseTransport(own.load).forOwner(USER).insert('diary_day', day());
+    expect(own.headers).toEqual(['Authorization: Bearer token-a']);
+
+    const other = client(
+      { data: [day()], error: null, status: 201 },
+      { userId: OTHER, token: 'b' },
+    );
+    const result = await new SupabaseTransport(other.load)
+      .forOwner(USER)
+      .insert('diary_day', day());
+    expect(result).toEqual({ ok: false, error: { httpStatus: 401, code: 'wrong-user' } });
+    expect(other.requests()).toBe(0);
+  });
+
+  it('S-15: reads every page, so a match past the first thousand rows is found', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ id: `d${i}`, local_date: `x${i}` }));
+    const last = { id: 'wanted', local_date: '2027-01-04' };
+    const pages = client([
+      { data: full, error: null, status: 200 },
+      { data: [last], error: null, status: 200 },
+    ]);
+    const transport = new SupabaseTransport(pages.load);
+    expect(await transport.readByKey('diary_day', { local_date: '2027-01-04' })).toEqual({
+      ok: true,
+      value: last,
+    });
+    expect(pages.ranges).toEqual(['0-999', '1000-1999']);
   });
 });

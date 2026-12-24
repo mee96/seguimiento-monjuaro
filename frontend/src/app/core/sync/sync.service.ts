@@ -44,7 +44,7 @@ export const SYNC_NOW = new InjectionToken<() => number>('SYNC_NOW', {
  * conditional writes of the outbox still keep a late tab from undoing another's work.
  */
 export const SYNC_SEND_LOCK = new InjectionToken<
-  ((userId: string, fn: () => Promise<void>) => Promise<boolean>) | null
+  ((userId: string, fn: () => Promise<void>, wait: boolean) => Promise<boolean>) | null
 >('SYNC_SEND_LOCK', {
   providedIn: 'root',
   factory: () => {
@@ -52,8 +52,8 @@ export const SYNC_SEND_LOCK = new InjectionToken<
     if (!locks) {
       return null;
     }
-    return async (userId, fn) =>
-      locks.request(`monjuaro-sync-${userId}`, { ifAvailable: true }, async (lock) => {
+    return async (userId, fn, wait) =>
+      locks.request(`monjuaro-sync-${userId}`, { ifAvailable: !wait }, async (lock) => {
         if (!lock) {
           return false;
         }
@@ -176,12 +176,14 @@ export class SyncService implements OnDestroy {
     return this.withEngine(async (e) => e.pendingSummary());
   }
 
-  resolveKeepMine(opId: string): Promise<void> {
-    return this.withEngine((e) => e.resolveKeepMine(opId));
+  /** rev: SyncConflict.rev of the conflict she was shown. */
+  resolveKeepMine(opId: string, rev: number): Promise<void> {
+    return this.withEngine((e) => e.resolveKeepMine(opId, rev));
   }
 
-  resolveKeepServer(opId: string): Promise<void> {
-    return this.withEngine((e) => e.resolveKeepServer(opId));
+  /** rev: SyncConflict.rev of the conflict she was shown. */
+  resolveKeepServer(opId: string, rev: number): Promise<void> {
+    return this.withEngine((e) => e.resolveKeepServer(opId, rev));
   }
 
   retryFailed(opId: string): Promise<void> {
@@ -206,7 +208,7 @@ export class SyncService implements OnDestroy {
 
   /** She stays signed in: changes are accepted and sent again. */
   cancelSignOut(): Promise<void> {
-    return this.withEngine(async (e) => e.cancelSignOut());
+    return this.withEngine((e) => e.cancelSignOut());
   }
 
   /** Sends what can be sent now. Resolves when nothing more can be sent. */
@@ -251,7 +253,8 @@ export class SyncService implements OnDestroy {
     const lock = this.sendLock;
     const engine = await SyncEngine.open({
       store: await this.openStore(userId),
-      transport: this.transport,
+      // Every request is sent with the token of a session checked to be this user's.
+      transport: this.transport.forOwner?.(userId) ?? this.transport,
       gate: this.gate,
       now: this.now,
       random: Math.random,
@@ -263,7 +266,7 @@ export class SyncService implements OnDestroy {
       // Checked right before every request: the client sends with whatever session is stored
       // now, which another sign-in (here or in another tab) may have replaced.
       currentUserId: () => (generation === this.generation ? readStoredUserId(this.store) : null),
-      sendLock: lock ? (fn) => lock(userId, fn) : undefined,
+      sendLock: lock ? (fn, wait) => lock(userId, fn, wait) : undefined,
     });
     if (generation !== this.generation) {
       // The session changed while the outbox was opening: this one is not used.

@@ -21,6 +21,7 @@ function entry(patch: Partial<OutboxEntry>): OutboxEntry {
     createdAt: seq,
     attempts: 0,
     missingDayAttempts: 0,
+    refreshedAt: null,
     nextAttemptAt: 0,
     state: 'pending',
     lastError: null,

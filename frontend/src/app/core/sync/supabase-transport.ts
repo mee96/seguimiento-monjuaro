@@ -82,32 +82,71 @@ const MALFORMED: TransportResult<never> = {
   error: { httpStatus: 200, code: 'malformed-response' },
 };
 
-/** Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call. */
-export class SupabaseTransport implements SyncTransport {
-  constructor(private readonly loadClient: () => Promise<SupabaseClient>) {}
+/** Rows per request when reading a table; the Data API returns at most max_rows (1000) at once. */
+export const PAGE_SIZE = 1000;
 
-  private async client(): Promise<SupabaseClient | TransportError> {
+interface Bound {
+  readonly client: SupabaseClient;
+  /** The access token of the session checked for this request, sent with it explicitly. */
+  readonly auth: string;
+}
+
+/** A request builder of supabase-js: each one can carry its own Authorization header. */
+interface WithHeader<T> {
+  setHeader(name: string, value: string): T;
+}
+
+/**
+ * Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call.
+ * A transport made with forOwner() sends each request with the access token of the session it
+ * checked just before, and only when that session belongs to the owner: a sign-in of another
+ * user in between cannot make the request run as that user.
+ */
+export class SupabaseTransport implements SyncTransport {
+  constructor(
+    private readonly loadClient: () => Promise<SupabaseClient>,
+    private readonly owner: string | null = null,
+  ) {}
+
+  forOwner(userId: string): SupabaseTransport {
+    return new SupabaseTransport(this.loadClient, userId);
+  }
+
+  private async bind(): Promise<Bound | TransportError> {
+    let client: SupabaseClient;
     try {
-      return await this.loadClient();
+      client = await this.loadClient();
     } catch {
       return { httpStatus: 0, code: null };
     }
+    const { data } = await client.auth.getSession();
+    const session = data.session;
+    if (!session) {
+      return { httpStatus: 401, code: 'no-session' };
+    }
+    if (this.owner !== null && session.user.id !== this.owner) {
+      return { httpStatus: 401, code: 'wrong-user' };
+    }
+    return { client, auth: `Bearer ${session.access_token}` };
   }
 
   private signal(): AbortSignal {
     return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   }
 
+  private authed<T extends WithHeader<T>>(bound: Bound, builder: T): T {
+    return builder.setHeader('Authorization', bound.auth);
+  }
+
   async insert(table: SyncTable, row: JsonObject): Promise<TransportResult<JsonObject | null>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    const { data, error, status } = await client
-      .from(table)
-      .insert(row)
-      .select()
-      .abortSignal(this.signal());
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client.from(table).insert(row).select(),
+    ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
@@ -119,11 +158,14 @@ export class SupabaseTransport implements SyncTransport {
     name: string,
     args: Record<string, JsonValue>,
   ): Promise<TransportResult<WriteResponse>> {
-    const client = await this.client();
-    if (!('rpc' in client)) {
-      return { ok: false, error: client };
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    const { data, error, status } = await client.rpc(name, args).abortSignal(this.signal());
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client.rpc(name, args),
+    ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
@@ -165,50 +207,64 @@ export class SupabaseTransport implements SyncTransport {
     return this.readByKey(table, { id });
   }
 
-  async list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
+  /**
+   * Every row matching filter, page by page, so no row is left out when there are more than
+   * the server returns at once. Ordered by created_at and id, which keeps the pages stable.
+   */
+  private async readAll(
+    table: SyncTable,
+    filter: JsonObject,
+  ): Promise<TransportResult<JsonObject[]>> {
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    let query = client.from(table).select('*');
-    for (const [column, value] of Object.entries(filter)) {
-      query =
-        value === null
-          ? query.is(column, null)
-          : query.eq(column, value as string | number | boolean);
+    const rows: JsonObject[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      let query = bound.client.from(table).select('*');
+      for (const [column, value] of Object.entries(filter)) {
+        query =
+          value === null
+            ? query.is(column, null)
+            : query.eq(column, value as string | number | boolean);
+      }
+      const { data, error, status } = await this.authed(
+        bound,
+        query
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      ).abortSignal(this.signal());
+      if (error) {
+        return { ok: false, error: toError(error, status) };
+      }
+      const page = Array.isArray(data) ? data.filter(isObject) : [];
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) {
+        return { ok: true, value: rows };
+      }
     }
-    const { data, error, status } = await query
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .abortSignal(this.signal());
-    if (error) {
-      return { ok: false, error: toError(error, status) };
-    }
-    return { ok: true, value: Array.isArray(data) ? data.filter(isObject) : [] };
+  }
+
+  list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
+    return this.readAll(table, filter);
   }
 
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
-    }
-    let query = client.from(table).select('*');
+    const server: JsonObject = {};
     const local: [string, JsonValue][] = [];
     for (const [column, value] of Object.entries(key)) {
-      if (!isIdColumn(column)) {
-        local.push([column, value]);
-      } else if (value === null) {
-        query = query.is(column, null);
+      if (isIdColumn(column)) {
+        server[column] = value;
       } else {
-        query = query.eq(column, value as string);
+        local.push([column, value]);
       }
     }
-    const { data, error, status } = await query.abortSignal(this.signal());
-    if (error) {
-      return { ok: false, error: toError(error, status) };
+    const result = await this.readAll(table, server);
+    if (!result.ok) {
+      return result;
     }
-    const rows = Array.isArray(data) ? data.filter(isObject) : [];
-    const match = rows.find((row) => local.every(([c, v]) => sameValue(row[c], v)));
+    const match = result.value.find((row) => local.every(([c, v]) => sameValue(row[c], v)));
     return { ok: true, value: match ?? null };
   }
 }
