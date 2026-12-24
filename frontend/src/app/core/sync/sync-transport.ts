@@ -45,6 +45,8 @@ export interface SyncTransport {
   ): Promise<TransportResult<WriteResponse>>;
   /** The row with this id, or null when none is visible. */
   readById(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
+  /** Every visible row matching every column of filter, oldest first. */
+  list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>>;
   /** The row matching every column of key, or null. */
   readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>>;
 }

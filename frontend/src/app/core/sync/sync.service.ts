@@ -13,6 +13,7 @@ import {
   ConfirmedChange,
   EMPTY_SYNC_STATE,
   JsonObject,
+  OutboxEntry,
   PendingSummaryItem,
   SyncConflict,
   SyncError,
@@ -65,6 +66,8 @@ export class SyncService implements OnDestroy {
   private readonly now = inject(SYNC_NOW);
   private readonly stateSignal = signal<SyncState>(EMPTY_SYNC_STATE);
   private readonly confirmedSubject = new Subject<ConfirmedChange>();
+  private readonly entriesSubject = new Subject<SyncTable>();
+  private readonly endedSubject = new Subject<void>();
   private readonly subscription: Subscription;
   private engine: Promise<SyncEngine> | null = null;
   private engineUser: string | null = null;
@@ -75,6 +78,15 @@ export class SyncService implements OnDestroy {
 
   /** Rows the server confirmed, so a screen can show the server version. */
   readonly confirmed$: Observable<ConfirmedChange> = this.confirmedSubject.asObservable();
+
+  /** A table whose entries on this device changed (added, confirmed, in conflict…). */
+  readonly entriesChanged$: Observable<SyncTable> = this.entriesSubject.asObservable();
+
+  /**
+   * The session ended or another user signed in. Screens must drop every value they keep in
+   * memory. The outbox itself stays until the sign-out protocol empties it (P7).
+   */
+  readonly sessionEnded$: Observable<void> = this.endedSubject.asObservable();
 
   private readonly gate: SyncGate = {
     check: async () =>
@@ -116,6 +128,16 @@ export class SyncService implements OnDestroy {
     options?: ChildOptions,
   ): Promise<string> {
     return this.withEngine((e) => e.enqueueDelete(table, id, baseVersion, options));
+  }
+
+  /** The entries of a table on this device, with values: only for showing them, never to log. */
+  localEntries(table: SyncTable): Promise<OutboxEntry[]> {
+    return this.engine ? this.engine.then((e) => e.localEntries(table)) : Promise.resolve([]);
+  }
+
+  /** The user whose outbox is open, or null. */
+  get userId(): string | null {
+    return this.engineUser;
   }
 
   conflicts(): Promise<SyncConflict[]> {
@@ -197,6 +219,7 @@ export class SyncService implements OnDestroy {
     this.detach = [
       engine.onState((s) => this.stateSignal.set(s)),
       engine.onConfirmed((c) => this.confirmedSubject.next(c)),
+      engine.onEntriesChanged((t) => this.entriesSubject.next(t)),
     ];
     return engine;
   }
@@ -211,6 +234,7 @@ export class SyncService implements OnDestroy {
     this.detach = [];
     this.stateSignal.set(EMPTY_SYNC_STATE);
     if (current) {
+      this.endedSubject.next();
       try {
         (await current).close();
       } catch {

@@ -66,6 +66,7 @@ export class SyncEngine {
   private readonly refreshed = new Set<string>();
   private readonly stateListeners = new Set<(state: SyncState) => void>();
   private readonly confirmedListeners = new Set<(change: ConfirmedChange) => void>();
+  private readonly entryListeners = new Set<(table: SyncTable) => void>();
 
   private constructor(private readonly deps: SyncEngineDeps) {}
 
@@ -93,6 +94,17 @@ export class SyncEngine {
   onConfirmed(listener: (change: ConfirmedChange) => void): () => void {
     this.confirmedListeners.add(listener);
     return () => this.confirmedListeners.delete(listener);
+  }
+
+  /** Called with the table whenever an entry of that table is added, changed or removed. */
+  onEntriesChanged(listener: (table: SyncTable) => void): () => void {
+    this.entryListeners.add(listener);
+    return () => this.entryListeners.delete(listener);
+  }
+
+  /** The entries of a table still on the device, in creation order, with their values. */
+  localEntries(table: SyncTable): OutboxEntry[] {
+    return this.entries.filter((e) => e.table === table).map((e) => structuredClone(e));
   }
 
   /** Stores a new row (with its client id). Resolves once it is on the device. */
@@ -589,6 +601,7 @@ export class SyncEngine {
     await this.deps.store.put(entry);
     this.entries = [...this.entries, entry];
     this.emit();
+    this.entryChanged(table);
     void this.flush();
     return entry.opId;
   }
@@ -598,6 +611,7 @@ export class SyncEngine {
     await this.deps.store.put(next);
     this.entries = this.entries.map((e) => (e.opId === entry.opId ? next : e));
     this.emit();
+    this.entryChanged(entry.table);
   }
 
   private async remove(entry: OutboxEntry): Promise<void> {
@@ -605,6 +619,7 @@ export class SyncEngine {
     this.entries = this.entries.filter((e) => e.opId !== entry.opId);
     this.refreshed.delete(entry.opId);
     this.emit();
+    this.entryChanged(entry.table);
   }
 
   /** The store is the source of truth: another tab may have added or confirmed entries. */
@@ -672,6 +687,12 @@ export class SyncEngine {
         },
         Math.max(0, ms),
       );
+    }
+  }
+
+  private entryChanged(table: SyncTable): void {
+    for (const listener of this.entryListeners) {
+      listener(table);
     }
   }
 

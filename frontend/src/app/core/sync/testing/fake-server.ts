@@ -1,7 +1,7 @@
 import { SyncTransport, TransportError, TransportResult, WriteResponse } from '../sync-transport';
 import { DAY_CHILD_TABLES, JsonObject, NATURAL_KEYS, SyncTable } from '../sync-types';
 
-type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey';
+type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey' | 'list';
 
 /**
  * A small in-memory imitation of the server contract (P8): versions, op ids, deleted ids,
@@ -186,6 +186,18 @@ export class FakeServer implements SyncTransport {
       return { ok: false, error: failure.error };
     }
     return { ok: true, value: this.rows(table).get(id) ?? null };
+  }
+
+  async list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
+    this.calls.push({ call: 'list', table, id: null });
+    const failure = this.takeFailure('list');
+    if (failure) {
+      return { ok: false, error: failure.error };
+    }
+    const rows = [...this.rows(table).values()].filter((r) =>
+      Object.entries(filter).every(([k, v]) => r[k] === v),
+    );
+    return { ok: true, value: rows.map((r) => structuredClone(r)) };
   }
 
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
