@@ -1,0 +1,91 @@
+<app-screen-header heading="Pauta" subtitle="Datos de ejemplo" texture="checks" />
+@let e = errors();
+<form class="content" novalidate (submit)="$event.preventDefault(); submit()">
+  <div class="full">
+    <p>Copia la pauta que te ha indicado tu médico. La app no la calcula ni la recomienda.</p>
+    @if (change.mode === 'edit') {
+      <p>
+        Úsalo solo para corregir un error. Si tu médico ha cambiado la pauta, elige «Nueva pauta».
+      </p>
+    }
+  </div>
+  @for (group of groups; track group) {
+    <div class="card">
+      @for (field of group; track field.key) {
+        <label
+          >{{ field.text }}
+          <input
+            #control
+            [type]="field.type ?? 'text'"
+            [attr.inputmode]="field.inputMode"
+            [value]="draft()[field.key]"
+            [attr.aria-invalid]="!!e[field.key]"
+            (input)="patch(field.key, control.value)"
+          />
+        </label>
+        @if (e[field.key]) {
+          <p role="alert">{{ e[field.key] }}</p>
+        }
+      }
+    </div>
+  }
+  <div class="card full">
+    <label
+      >Notas (opcional)<textarea
+        #notes
+        (focus)="notes.scrollIntoView({ block: 'nearest' })"
+        rows="3"
+        [value]="draft().notes"
+        [attr.aria-invalid]="!!e.notes"
+        (input)="patch('notes', notes.value)"
+      ></textarea>
+    </label>
+    @if (e.notes) {
+      <p role="alert">{{ e.notes }}</p>
+    }
+  </div>
+  @if (replacement(); as previous) {
+    <div class="card full" aria-live="polite">
+      @if (previous.unchanged) {
+        <strong>La pauta anterior ya termina el {{ label(previous.end) }}.</strong>
+      } @else {
+        <strong>La pauta anterior terminará el {{ label(previous.end) }}.</strong>
+      }
+      @if (previous.plans.length) {
+        <p>Fechas previstas de la pauta anterior</p>
+        <ul>
+          @for (p of previous.plans; track p.id) {
+            <li>{{ label(p.plannedOn, { dateStyle: 'long' }) }}</li>
+          }
+        </ul>
+        <label class="option"
+          ><input
+            type="radio"
+            name="decision"
+            [checked]="decision() === 'cancel'"
+            [attr.aria-invalid]="!!e.decision"
+            (change)="choose('cancel')"
+          />Cancelar esas fechas</label
+        >
+        <label class="option"
+          ><input
+            type="radio"
+            name="decision"
+            [checked]="decision() === 'keep'"
+            [attr.aria-invalid]="!!e.decision"
+            (change)="choose('keep')"
+          />Mantenerlas</label
+        >
+        @if (e.decision) {
+          <p role="alert">{{ e.decision }}</p>
+        }
+      }
+    </div>
+  }
+  <button type="submit" class="full">
+    {{
+      change.mode === 'edit' ? 'Aplicar a los datos de ejemplo' : 'Añadir a los datos de ejemplo'
+    }}
+  </button>
+</form>
+<app-leave-dialog />

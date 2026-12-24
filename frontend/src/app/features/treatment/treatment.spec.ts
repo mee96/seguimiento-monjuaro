@@ -67,6 +67,7 @@ describe('Injection fields', () => {
       plannedOn: day,
       id: day,
       prescriptionId: 'rx',
+      source: 'manual',
       status: 'planned',
     }));
     expect(nearest('2027-01-02', plans)).toBe('2027-01-01');

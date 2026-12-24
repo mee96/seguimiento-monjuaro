@@ -199,17 +199,20 @@ describe('Route protection', () => {
     'needs-totp': needs,
     'totp-expired': expired,
   })) {
-    it.each([...pages, ['/unknown'], ['/registrar/inyeccion']])(
-      'protects %s while ' + name,
-      async (url) => {
-        const { router, open, app } = setup(state);
-        await open(url);
-        expect(router.url).toBe('/acceso');
-        expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
-      },
-    );
+    it.each([
+      ...pages,
+      ['/tratamiento/pauta'],
+      ['/tratamiento/fechas'],
+      ['/unknown'],
+      ['/registrar/inyeccion'],
+    ])('protects %s while ' + name, async (url) => {
+      const { router, open, app } = setup(state);
+      await open(url);
+      expect(router.url).toBe('/acceso');
+      expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
+    });
   }
-  it.each([...pages, ['/registrar/inyeccion']])(
+  it.each([...pages, ['/registrar/inyeccion'], ['/tratamiento/pauta'], ['/tratamiento/fechas']])(
     'waits before mounting %s while loading',
     async (url) => {
       const { router, app, fixture, finishLoading, session } = setup({}, true);

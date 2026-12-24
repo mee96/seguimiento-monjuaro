@@ -30,6 +30,7 @@ import { ScreenHeader } from '../../shared/screen-header';
         }
       }
     </div>`,
+  styleUrl: './layout.scss',
   styles: `
     :host {
       display: block;
@@ -38,10 +39,6 @@ import { ScreenHeader } from '../../shared/screen-header';
       min-height: 100%;
       border-radius: 0 0 var(--radius-section) var(--radius-section);
       --wave-opacity: 0.34;
-    }
-    .content {
-      max-width: 44rem;
-      margin: auto;
     }
     a,
     p {

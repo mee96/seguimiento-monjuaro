@@ -7,11 +7,14 @@ export interface Prescription {
   intervalDays: number;
   startsOn: string;
   endsOn: string | null;
+  prescribedBy: string;
+  notes: string;
 }
 export interface PlannedDose {
   id: string;
   prescriptionId: string;
   plannedOn: string;
+  source: 'manual' | 'generated';
   status: 'planned' | 'cancelled';
 }
 export const sites = { abdomen: 'Abdomen', thigh: 'Muslo', arm: 'Brazo' };
@@ -67,7 +70,7 @@ export function validate(
   d: Draft,
   zone: string,
   now: Date,
-  prescribed: number,
+  prescribed: number | undefined,
   plans: PlannedDose[],
 ) {
   const errors: Partial<Record<keyof Draft, string>> = {};
@@ -76,7 +79,10 @@ export function validate(
   if (d.plannedDoseId !== null && !plans.some((p) => p.id === d.plannedDoseId))
     errors.plannedDoseId = 'Elige una fecha disponible.';
   const dose = doseValue(d.dose);
-  if (dose === null)
+  if (prescribed === undefined) {
+    if (d.day && !errors.day && !errors.plannedDoseId)
+      errors.plannedDoseId = 'No hay ninguna pauta en esa fecha.';
+  } else if (dose === null)
     errors.dose = 'Indica una dosis mayor que 0 y hasta 999,99 mg, con dos decimales como máximo.';
   else if (dose !== prescribed && !d.doseNote.trim())
     errors.doseNote = 'Indica el motivo del cambio.';
