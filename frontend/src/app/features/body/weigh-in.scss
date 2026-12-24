@@ -1,0 +1,67 @@
+#weight {
+  font-size: 2rem;
+  text-align: center;
+  font-weight: 700;
+}
+.estimates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-12);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.toggle input {
+  appearance: none;
+  flex: none;
+  width: 2.75rem;
+  min-height: 1.55rem;
+  padding: 0.15rem;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--c-texto-2);
+  cursor: pointer;
+}
+.toggle input::before {
+  content: '';
+  display: block;
+  width: 1.1rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: white;
+}
+.toggle input:checked {
+  background: var(--c-morado);
+}
+.toggle input:checked::before {
+  margin-left: auto;
+}
+.choices button:disabled {
+  background: transparent;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  align-content: start;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  @container (min-width:44rem) {
+    .content {
+      max-width: 72rem;
+    }
+    form.content {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    button[type='submit'] {
+      grid-column: 1/-1;
+    }
+  }
+}

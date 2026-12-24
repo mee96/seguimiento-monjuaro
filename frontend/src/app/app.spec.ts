@@ -96,13 +96,69 @@ function render(url: string) {
 }
 
 describe('Navigation', () => {
+  it('announces weigh-in errors, keeps notes and focuses the first invalid control', async () => {
+    const { open, app, input, button, stable } = setup(ready);
+    await open('/registrar/peso');
+    const notes = input('#notes', 'Ejemplo');
+    expect(button('Bajar 0,1 kg').disabled).toBe(true);
+    expect(button('Subir 0,1 kg').disabled).toBe(true);
+    button('Con bioimpedancia').click();
+    await stable();
+    button('Añadir a los datos de ejemplo').click();
+    await stable();
+    expect(app.querySelectorAll('[role=alert]')).toHaveLength(5);
+    expect(document.activeElement).toBe(app.querySelector('.days button'));
+    expect(notes.value).toBe('Ejemplo');
+    const [repeat, historical] = app.querySelectorAll<HTMLInputElement>('[role=switch]');
+    repeat.click();
+    await stable();
+    historical.click();
+    await stable();
+    expect(repeat.checked).toBe(false);
+    expect(historical.checked).toBe(true);
+    input('#weight', '30,01');
+    expect(button('Bajar 0,1 kg').disabled).toBe(true);
+    input('#weight', '249.99');
+    expect(button('Subir 0,1 kg').disabled).toBe(true);
+  });
+  it('keeps entered estimates while switching type and omits them from a weight-only entry', async () => {
+    const { open, app, input, button, stable, router } = setup(ready);
+    await open('/registrar/peso');
+    expect(app.querySelector('nav .active')?.getAttribute('href')).toBe('/registrar');
+    button('Ahora').click();
+    button('Con bioimpedancia').click();
+    button('Báscula del gimnasio').click();
+    await stable();
+    input('#weight', '72,2');
+    const fat = '.estimates input';
+    input(fat, '30.5');
+    button('Solo peso').click();
+    await stable();
+    expect(app.querySelector(fat)).toBeNull();
+    button('Con bioimpedancia').click();
+    await stable();
+    expect(app.querySelector<HTMLInputElement>(fat)?.value).toBe('30.5');
+    button('Solo peso').click();
+    await stable();
+    button('Añadir a los datos de ejemplo').click();
+    await stable();
+    expect(router.url).toBe('/cuerpo');
+    expect(app.textContent).toContain('Añadido a los datos de ejemplo.');
+    expect(app.querySelector('article')?.textContent).not.toContain('Estimaciones');
+    app.querySelector<HTMLButtonElement>('article button')?.click();
+    await stable();
+    expect(app.querySelector<HTMLInputElement>('#weight')?.value).toBe('72,2');
+    button('Aplicar a los datos de ejemplo').click();
+    await stable();
+    expect(app.textContent).toContain('Cambios aplicados a los datos de ejemplo.');
+  });
   it.each(pages)('renders %s with its title and current link', async (url, title) => {
     const app = await render(url);
     expect(document.title).toBe(title);
     expect(app.querySelector('h1')?.textContent).toBe(title);
     if (url === '/diario') expect(app.querySelectorAll('app-section-tile')).toHaveLength(7);
     else if (url === '/cuerpo')
-      expect(app.querySelector('main .card')?.textContent).toBe('Pantalla en preparación.');
+      expect(app.querySelector('main .card')?.textContent).toContain('Último peso');
     const active = app.querySelectorAll('nav a[aria-current="page"]');
     expect(active).toHaveLength(1);
     expect(active[0].getAttribute('href')).toBe(url);
@@ -351,7 +407,12 @@ describe('Treatment navigation', () => {
   it('keeps Registrar active, leaves real fields blank and retains a manual choice', async () => {
     const { app, open, button, stable } = setup(ready);
     await open('/registrar');
-    expect(app.querySelectorAll('main a')).toHaveLength(3);
+    expect(Array.from(app.querySelectorAll('main a'), (a) => a.getAttribute('href'))).toEqual([
+      '/registrar/inyeccion',
+      '/diario',
+      '/tratamiento',
+      '/registrar/peso',
+    ]);
     app.querySelector<HTMLAnchorElement>('a[href="/registrar/inyeccion"]')!.click();
     await stable();
     expect(document.title).toBe('Inyección');

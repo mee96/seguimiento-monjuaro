@@ -139,6 +139,9 @@ main {
   }
 }
 @media (min-width: 1024px) {
+  main:has(> app-body, > app-weigh-in) {
+    max-width: 72rem;
+  }
   :host {
     padding-left: 240px;
   }

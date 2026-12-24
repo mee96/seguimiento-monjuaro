@@ -1,14 +1,9 @@
-import { computed, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { instants, local, shift } from './dates';
 import { Administration, history, PlannedDose, Prescription } from './treatment';
 
-export const NOW = new InjectionToken<() => Date>('Current instant', {
-  factory: () => () => new Date(),
-});
-export const ZONE = new InjectionToken<() => string>('Device zone', {
-  factory: () => () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-});
-
+import { NOW, ZONE } from '../../shared/clock';
+export { NOW, ZONE };
 @Injectable({ providedIn: 'root' })
 export class TreatmentStore {
   readonly now = inject(NOW);

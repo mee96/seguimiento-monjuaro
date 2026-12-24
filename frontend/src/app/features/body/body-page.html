@@ -1,0 +1,96 @@
+<app-screen-header heading="Cuerpo" subtitle="Datos de ejemplo" texture="gradient" />
+<div class="content">
+  @if (info === 'added') {
+    <p role="status">Añadido a los datos de ejemplo. Se perderá al recargar.</p>
+  }
+  @if (info === 'edited') {
+    <p role="status">Cambios aplicados a los datos de ejemplo. Se perderán al recargar.</p>
+  }
+  <div class="grid">
+    <div class="stack">
+      @if (latest) {
+        <section class="card purple">
+          <h2>Último peso</h2>
+          <strong>{{ kg(latest.weightKg) }}</strong>
+          <p>{{ timestamp(latest) }}</p>
+          @if (base && latest !== base) {
+            <p>
+              Diferencia calculada frente a la línea base del {{ dateOf(base, zone) }}:
+              {{ difference(latest, base) }}
+            </p>
+          }
+        </section>
+      }
+      <button routerLink="/registrar/peso">Registrar pesaje</button>
+    </div>
+    <section class="card">
+      <h2>Medidas</h2>
+      <p>En preparación.</p>
+    </section>
+  </div>
+  <h2>Pesajes</h2>
+  <div class="grid">
+    @for (group of history; track group.items[0].id) {
+      <article class="card">
+        <h3>{{ group.summary }}</h3>
+        @if (group.items.length > 1) {
+          <p>Variabilidad observada: {{ kg(group.spread) }}</p>
+        }
+        @for (r of group.items; track r.id) {
+          <section>
+            <div>
+              <strong>{{ timestamp(r) }}</strong>
+              @if (group.items.length > 1) {
+                <p>
+                  {{ kg(r.weightKg) }} · {{ r.isRepeat ? 'Segunda toma seguida' : 'Primera toma' }}
+                </p>
+              }
+              <p>{{ methods[r.method] }} · {{ r.deviceId ? scales.gym : scales.none }}</p>
+            </div>
+
+            @if (r === base || r.isHistorical || r.notes) {
+              <div class="tags">
+                @if (r === base) {
+                  <small>Línea base</small>
+                }
+                @if (r.isHistorical) {
+                  <small>Histórico</small>
+                }
+                @if (r.notes) {
+                  <small>Con notas</small>
+                }
+              </div>
+            }
+            @if (r.method === 'bia') {
+              <div class="values">
+                <strong>Estimaciones de la báscula</strong>
+                @for (f of estimates; track f.key) {
+                  @if (r[f.key] !== null) {
+                    <p>
+                      {{ f.name }}:
+                      @if (f.key === 'visceralFat') {
+                        nivel {{ decimal(r[f.key]) }}
+                      } @else {
+                        {{ decimal(r[f.key]) }} {{ f.unit }}
+                      }
+                    </p>
+                  }
+                }
+              </div>
+            }
+            <button
+              class="secondary"
+              routerLink="/registrar/peso"
+              [info]="{ edit: r.id }"
+              [attr.aria-label]="'Editar ' + timestamp(r)"
+            >
+              Editar
+            </button>
+          </section>
+        }
+      </article>
+    } @empty {
+      <p>Todavía no hay pesajes.</p>
+    }
+  </div>
+</div>
