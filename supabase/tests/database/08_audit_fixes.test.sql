@@ -182,13 +182,15 @@ select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1'
 reset role;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
 set local role authenticated;
-select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid()) ->> 'status',
-  'gone', 'B with password only (aal1) and the right version cannot delete her own day');
+select throws_ok(
+  $$ select public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid()) $$,
+  '42501', null, 'B with password only (aal1) and the right version cannot delete her own day, and is told so (S-01)');
 reset role;
 select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2', 31 * 86400);
 set local role authenticated;
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') ->> 'status',
-  'not_found', 'B with a 31-day-old TOTP and the right version cannot change her own day');
+select throws_ok(
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') $$,
+  '42501', null, 'B with a 31-day-old TOTP and the right version cannot change her own day, and is told so (S-01)');
 reset role;
 select is((select mood::int from public.diary_day where id = '90000000-0000-4000-8000-0000000000c1'), 2,
   'B''s day keeps the value of her own last save (mood 2)');

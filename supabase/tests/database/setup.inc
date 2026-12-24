@@ -173,6 +173,8 @@ declare v int;
 begin
   execute format('select version from public.%I where id = $1', tbl) into v using row_id;
   return public.save_change(tbl, row_id, coalesce(v, 1), gen_random_uuid(), changes) ->> 'status';
+exception when insufficient_privilege then
+  return '42501';
 end;
 $$;
 
@@ -184,6 +186,8 @@ declare v int;
 begin
   execute format('select version from public.%I where id = $1', tbl) into v using row_id;
   return public.delete_row(tbl, row_id, coalesce(v, 1), gen_random_uuid()) ->> 'status';
+exception when insufficient_privilege then
+  return '42501';
 end;
 $$;
 grant execute on function pg_temp.upd(text, uuid, jsonb), pg_temp.del(text, uuid) to authenticated, anon;

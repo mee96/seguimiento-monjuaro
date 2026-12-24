@@ -43,10 +43,10 @@ as $$
 begin
   set local role authenticated;
   return next is(pg_temp.mismatches('select', '0'), '{}', label || ': reads 0 rows in all 13 tables');
-  return next is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 1}'), 'not_found',
-                 label || ': save_change finds no row');
-  return next is(pg_temp.del('diary_day', '90000000-0000-4000-8000-0000000000a1'), 'gone',
-                 label || ': delete_row finds no row');
+  return next is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000a1', '{"mood": 1}'), '42501',
+                 label || ': save_change refuses the session (42501), it does not answer not_found');
+  return next is(pg_temp.del('diary_day', '90000000-0000-4000-8000-0000000000a1'), '42501',
+                 label || ': delete_row refuses the session (42501), it does not answer gone');
   return next is(pg_temp.mismatches('insert', '42501'), '{}', label || ': every insert rejected by RLS');
   return next is(pg_temp.try_select('public.change_log_view'), '0', label || ': reads 0 history entries');
   reset role;
