@@ -8,8 +8,11 @@ import {
   JsonObject,
   JsonValue,
   NATURAL_KEY_DEFAULTS,
+  referencedRows,
+  RowRef,
   NATURAL_KEYS,
   naturalKeyApplies,
+  REFERENCES,
   OpKind,
   OutboxEntry,
   PauseReason,
@@ -57,10 +60,19 @@ export const LOCK_RETRY_MS = 2000;
 /** After a 401, the session is refreshed at most once per entry in this time, in any tab. */
 export const REFRESH_WINDOW_MS = 10 * 60_000;
 
-export interface ChildOptions {
-  /** Required for diary_section and diary_symptom. */
+export interface EnqueueOptions {
+  /** Required to save or delete a diary_section or diary_symptom. */
   readonly dayId?: string;
+  /**
+   * Entries (opIds returned by enqueue*) to wait for: this one is not sent while any of them
+   * is still on the device, pending, failed or in conflict. For example, closing a
+   * prescription (ends_on) before inserting the one that replaces it.
+   */
+  readonly dependsOn?: readonly string[];
 }
+
+/** @deprecated The old name of EnqueueOptions. */
+export type ChildOptions = EnqueueOptions;
 
 function versionOf(row: JsonObject | null): number | null {
   const v = row?.['version'];
@@ -169,7 +181,11 @@ export class SyncEngine {
   }
 
   /** Stores a new row (with its client id). Resolves once it is on the device. */
-  async enqueueInsert(table: SyncTable, row: JsonObject): Promise<string> {
+  async enqueueInsert(
+    table: SyncTable,
+    row: JsonObject,
+    options: Pick<EnqueueOptions, 'dependsOn'> = {},
+  ): Promise<string> {
     const id = row['id'];
     if (typeof id !== 'string' || id === '') {
       throw new TypeError('row.id is required');
@@ -178,7 +194,11 @@ export class SyncEngine {
     if (DAY_CHILD_TABLES.includes(table) && typeof dayId !== 'string') {
       throw new TypeError('day_id is required');
     }
-    return this.add('insert', table, id, null, row, typeof dayId === 'string' ? dayId : null);
+    return this.add('insert', table, id, null, row, {
+      dayId: typeof dayId === 'string' ? dayId : null,
+      parents: referencedRows(table, row),
+      dependsOn: options.dependsOn ?? [],
+    });
   }
 
   /** Stores a change to an existing row, made on baseVersion. Resolves once it is on the device. */
@@ -187,19 +207,17 @@ export class SyncEngine {
     id: string,
     baseVersion: number,
     changes: JsonObject,
-    options: ChildOptions = {},
+    options: EnqueueOptions = {},
   ): Promise<string> {
     if (Object.keys(changes).length === 0) {
       throw new TypeError('changes must not be empty');
     }
-    return this.add(
-      'save',
-      table,
-      id,
-      this.checkBase(baseVersion),
-      changes,
-      this.dayIdFor(table, options),
-    );
+    const dayId = this.dayIdFor(table, options);
+    return this.add('save', table, id, this.checkBase(baseVersion), changes, {
+      dayId,
+      parents: this.withDay(referencedRows(table, changes), dayId),
+      dependsOn: options.dependsOn ?? [],
+    });
   }
 
   /** Stores a delete of a row as it was at baseVersion. Resolves once it is on the device. */
@@ -207,16 +225,14 @@ export class SyncEngine {
     table: SyncTable,
     id: string,
     baseVersion: number,
-    options: ChildOptions = {},
+    options: EnqueueOptions = {},
   ): Promise<string> {
-    return this.add(
-      'delete',
-      table,
-      id,
-      this.checkBase(baseVersion),
-      null,
-      this.dayIdFor(table, options),
-    );
+    const dayId = this.dayIdFor(table, options);
+    return this.add('delete', table, id, this.checkBase(baseVersion), null, {
+      dayId,
+      parents: this.withDay([], dayId),
+      dependsOn: options.dependsOn ?? [],
+    });
   }
 
   state(): SyncState {
@@ -306,12 +322,28 @@ export class SyncEngine {
         if (other.opId === entry.opId) {
           continue;
         }
-        if (other.dayId === entry.rowId && entry.table === 'diary_day') {
-          const payload =
-            other.kind === 'insert' && other.payload
-              ? { ...other.payload, day_id: serverId }
-              : other.payload;
-          writes.push(this.replaceWrite(other, { dayId: serverId, payload }));
+        if (other.parents.some((p) => p.table === entry.table && p.id === entry.rowId)) {
+          // It points to her copy: it moves to the server row, values and all.
+          const moved = (id: string) => (id === entry.rowId ? serverId : id);
+          let payload = other.payload;
+          if (payload) {
+            payload = { ...payload };
+            for (const { column, table } of REFERENCES[other.table] ?? []) {
+              const value = payload[column];
+              if (table === entry.table && typeof value === 'string') {
+                payload[column] = moved(value);
+              }
+            }
+          }
+          writes.push(
+            this.replaceWrite(other, {
+              payload,
+              dayId: other.dayId && entry.table === 'diary_day' ? moved(other.dayId) : other.dayId,
+              parents: other.parents.map((p) =>
+                p.table === entry.table ? { table: p.table, id: moved(p.id) } : p,
+              ),
+            }),
+          );
         } else if (other.rowId === entry.rowId && other.table === entry.table) {
           writes.push(
             this.replaceWrite(other, {
@@ -516,20 +548,31 @@ export class SyncEngine {
   }
 
   /**
-   * An earlier entry for the same row, or for the day of a section or symptom, goes first. A
-   * day is not deleted before earlier changes to its sections and symptoms: the delete would
-   * take them with it.
+   * What goes first: an earlier entry for the same row; an earlier entry for a row this one
+   * points to (a prescription before its planned dates, a day before its sections); for a
+   * delete, earlier entries for rows that point to this one, which the delete would take with
+   * it; and every entry named in dependsOn, wherever it is. An entry that waits stays pending,
+   * even when what it waits for has failed or is in conflict.
    */
   private isBlocked(entry: OutboxEntry, index: number): boolean {
+    if (
+      entry.dependsOn.length > 0 &&
+      this.entries.some((e) => e.opId !== entry.opId && entry.dependsOn.includes(e.opId))
+    ) {
+      return true;
+    }
     for (let i = 0; i < index; i++) {
       const earlier = this.entries[i];
       if (earlier.rowId === entry.rowId && earlier.table === entry.table) {
         return true;
       }
-      if (entry.dayId && earlier.table === 'diary_day' && earlier.rowId === entry.dayId) {
+      if (entry.parents.some((p) => p.table === earlier.table && p.id === earlier.rowId)) {
         return true;
       }
-      if (entry.table === 'diary_day' && entry.kind === 'delete' && earlier.dayId === entry.rowId) {
+      if (
+        entry.kind === 'delete' &&
+        earlier.parents.some((p) => p.table === entry.table && p.id === entry.rowId)
+      ) {
         return true;
       }
     }
@@ -847,7 +890,11 @@ export class SyncEngine {
     rowId: string,
     baseVersion: number | null,
     payload: JsonObject | null,
-    dayId: string | null,
+    links: {
+      readonly dayId: string | null;
+      readonly parents: readonly RowRef[];
+      readonly dependsOn: readonly string[];
+    },
   ): Promise<string> {
     if (this.closed) {
       throw new SyncError('closed');
@@ -864,7 +911,9 @@ export class SyncEngine {
       rowId,
       baseVersion,
       payload,
-      dayId,
+      dayId: links.dayId,
+      parents: links.parents,
+      dependsOn: links.dependsOn,
       createdAt: now,
       attempts: 0,
       missingDayAttempts: 0,
@@ -982,7 +1031,13 @@ export class SyncEngine {
     return baseVersion;
   }
 
-  private dayIdFor(table: SyncTable, options: ChildOptions): string | null {
+  private withDay(parents: RowRef[], dayId: string | null): RowRef[] {
+    return dayId && !parents.some((p) => p.table === 'diary_day' && p.id === dayId)
+      ? [...parents, { table: 'diary_day', id: dayId }]
+      : parents;
+  }
+
+  private dayIdFor(table: SyncTable, options: EnqueueOptions): string | null {
     if (!DAY_CHILD_TABLES.includes(table)) {
       return null;
     }

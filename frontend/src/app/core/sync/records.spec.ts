@@ -18,6 +18,8 @@ function entry(patch: Partial<OutboxEntry>): OutboxEntry {
     baseVersion: 1,
     payload: null,
     dayId: null,
+    parents: [],
+    dependsOn: [],
     createdAt: seq,
     attempts: 0,
     missingDayAttempts: 0,

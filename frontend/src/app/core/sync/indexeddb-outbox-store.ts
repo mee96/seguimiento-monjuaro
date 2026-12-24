@@ -34,6 +34,8 @@ function normalise(entry: OutboxEntry): OutboxEntry {
     rev: entry.rev ?? 0,
     missingDayAttempts: entry.missingDayAttempts ?? 0,
     refreshedAt: entry.refreshedAt ?? null,
+    parents: entry.parents ?? (entry.dayId ? [{ table: 'diary_day', id: entry.dayId }] : []),
+    dependsOn: entry.dependsOn ?? [],
   };
 }
 

@@ -38,6 +38,46 @@ export const NATURAL_KEYS: Partial<Record<SyncTable, readonly string[]>> = {
   diary_symptom: ['day_id', 'category', 'kind'],
 };
 
+/** A row another row points to through a foreign key. */
+export interface RowRef {
+  readonly table: SyncTable;
+  readonly id: string;
+}
+
+/**
+ * The foreign keys between the tables, written from the migrations: the column, and the table
+ * whose row it points to. An entry is not sent before earlier entries for the rows it points
+ * to, and a row is not deleted before earlier entries for the rows that point to it.
+ */
+export const REFERENCES: Partial<
+  Record<SyncTable, readonly { readonly column: string; readonly table: SyncTable }[]>
+> = {
+  planned_dose: [{ column: 'prescription_id', table: 'prescription' }],
+  administration: [
+    { column: 'prescription_id', table: 'prescription' },
+    { column: 'planned_dose_id', table: 'planned_dose' },
+  ],
+  body_reading: [{ column: 'device_id', table: 'device' }],
+  measurement_value: [
+    { column: 'zone_id', table: 'measurement_zone' },
+    { column: 'session_id', table: 'measurement_session' },
+  ],
+  diary_section: [{ column: 'day_id', table: 'diary_day' }],
+  diary_symptom: [{ column: 'day_id', table: 'diary_day' }],
+};
+
+/** The rows that the reference columns among these values point to. */
+export function referencedRows(table: SyncTable, values: JsonObject | null): RowRef[] {
+  const refs: RowRef[] = [];
+  for (const { column, table: target } of REFERENCES[table] ?? []) {
+    const id = values?.[column];
+    if (typeof id === 'string' && id !== '') {
+      refs.push({ table: target, id });
+    }
+  }
+  return refs;
+}
+
 /** Column defaults the database applies when an insert leaves a natural key column out. */
 export const NATURAL_KEY_DEFAULTS: Partial<Record<SyncTable, JsonObject>> = {
   programme: { active: true },
@@ -96,6 +136,10 @@ export interface OutboxEntry {
   readonly payload: JsonObject | null;
   /** Diary day of a section or symptom. */
   readonly dayId: string | null;
+  /** Rows this entry points to (from the values it sends): their earlier entries go first. */
+  readonly parents: readonly RowRef[];
+  /** Entries (opIds) that must leave the outbox before this one is sent. */
+  readonly dependsOn: readonly string[];
   readonly createdAt: number;
   readonly attempts: number;
   /** Answers saying the day of this section or symptom is not on the server yet (23503). */

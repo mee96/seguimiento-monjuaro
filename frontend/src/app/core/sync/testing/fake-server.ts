@@ -21,6 +21,22 @@ const UNIQUE: Partial<Record<SyncTable, { columns: string[]; where?: JsonObject 
   diary_symptom: { columns: ['day_id', 'category', 'kind'] },
 };
 
+/** The foreign keys, from the migrations (not from the engine's REFERENCES). */
+const FOREIGN_KEYS: Partial<Record<SyncTable, [string, SyncTable][]>> = {
+  planned_dose: [['prescription_id', 'prescription']],
+  administration: [
+    ['prescription_id', 'prescription'],
+    ['planned_dose_id', 'planned_dose'],
+  ],
+  body_reading: [['device_id', 'device']],
+  measurement_value: [
+    ['zone_id', 'measurement_zone'],
+    ['session_id', 'measurement_session'],
+  ],
+  diary_section: [['day_id', 'diary_day']],
+  diary_symptom: [['day_id', 'diary_day']],
+};
+
 const DEFAULTS: Partial<Record<SyncTable, JsonObject>> = {
   programme: { active: true },
   measurement_zone: { side: 'none' },
@@ -83,6 +99,14 @@ export class FakeServer implements SyncTransport {
     this.rows(table).set(row['id'] as string, { version: 1, ...row });
   }
 
+  /** Whether a reference column of the row points to a row that does not exist. */
+  private missingParent(table: SyncTable, row: JsonObject): boolean {
+    return (FOREIGN_KEYS[table] ?? []).some(([column, parent]) => {
+      const id = row[column];
+      return typeof id === 'string' && !this.rows(parent).has(id);
+    });
+  }
+
   private takeFailure(call: Call): { error: TransportError; afterApply: boolean } | null {
     const index = this.failures.findIndex((f) => f.call === call);
     return index === -1 ? null : this.failures.splice(index, 1)[0];
@@ -132,11 +156,8 @@ export class FakeServer implements SyncTransport {
     ) {
       return { ok: false, error: { httpStatus: 409, code: '23505' } };
     }
-    if (DAY_CHILD_TABLES.includes(table) && !this.rows('diary_day').has(row['day_id'] as string)) {
-      return {
-        ok: false,
-        error: { httpStatus: 409, code: '23503' },
-      };
+    if (this.missingParent(table, full)) {
+      return { ok: false, error: { httpStatus: 409, code: '23503' } };
     }
     const stored = { ...full, version: 1 };
     rows.set(id, stored);
@@ -172,6 +193,8 @@ export class FakeServer implements SyncTransport {
       response = { status: 'not_found', row: null, parent: null };
     } else if (row['version'] !== baseVersion) {
       response = { status: 'conflict', row, parent: null };
+    } else if (this.missingParent(table, { ...row, ...changes })) {
+      return { ok: false, error: { httpStatus: 409, code: '23503' } };
     } else {
       const next = { ...row, ...changes, version: baseVersion + 1 };
       rows.set(id, next);
