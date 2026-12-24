@@ -23,6 +23,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Session logic (#33): Supabase client, session states, 30-day TOTP limit and route guards. The session is kept in memory on a computer and on the device only in the installed phone app.
 - Diary screen (#41) with example data: seven sections and a rolling week. Nothing is saved yet.
 - Injection screens (#45) with example data: Registrar menu, injection form, and treatment calendar and history. Real and planned dates are kept apart. Nothing is saved yet.
+- Monthly view of the diary (#52) with example data: section counts, injection badges and a summary of the selected day.
+- Weight screens (#53) with example data: weigh-in form with optional bioimpedance estimates, repeat readings and historical entries, and a weight section in Cuerpo with a calculated baseline. Two columns on desktop. Nothing is saved yet.
 - Offline session (#48): the app keeps a valid session when there is no network, within the 30-day limit, and loads the Supabase client on demand.
 - Frontend environment file (#28): `set-env.mjs` accepts only public values and runs before each start, build and watch.
 - Versioned writes (decision P8): users can no longer update or delete rows directly; `save_change` and `delete_row` require the base version, report conflicts with the server row and recognise retries. Local test schema only; the app must use them.
