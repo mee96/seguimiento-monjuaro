@@ -17,6 +17,7 @@ on phones and tablets and a side rail from 1024 px. Diary and treatment examples
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
   `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
+- The lazy home screen in `src/app/features/home/` summarises recorded injections, open planned dates, diary sections, weight and tape measurements from the shared in-memory examples. Only its header moves, respecting reduced motion.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.

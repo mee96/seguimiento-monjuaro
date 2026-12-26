@@ -1,0 +1,51 @@
+import { Component, inject, resource } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { SessionService } from '../../core/auth/session.service';
+import { ScreenHeader } from '../../shared/screen-header';
+import { label } from '../../shared/dates';
+import { SignOut } from '../sign-out';
+import { MeasurementStore } from '../body/measurement-store';
+import { zones, change, cm } from '../body/measurements';
+import { WeightStore } from '../body/weight-store';
+import { dateOf, kg } from '../body/weight';
+import { shortDay, TODAY } from '../diary/dates';
+import { sections } from '../diary/diary';
+import { ENTRIES } from '../diary/entries';
+import { TreatmentStore } from '../treatment/treatment-store';
+import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from './summaries';
+
+@Component({
+  selector: 'app-home',
+  imports: [RouterLink, ScreenHeader, SignOut],
+  templateUrl: './home.html',
+  styleUrls: ['../treatment/layout.scss', './home.scss'],
+})
+export class Home {
+  private readonly session = inject(SessionService);
+  protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });
+  private readonly treatment = inject(TreatmentStore);
+  private readonly weights = inject(WeightStore);
+  protected readonly zone = this.weights.zone();
+  protected readonly today = inject(TODAY)();
+  protected readonly month = label(this.today, { month: 'long' });
+  protected readonly schedule = treatmentSummary(
+    this.today,
+    this.treatment.plans,
+    this.treatment.records(),
+  );
+  protected readonly days = diaryWeek(this.today, inject(ENTRIES)());
+  protected readonly count = this.days[this.days.length - 1].count;
+  protected readonly total = sections.length;
+  protected readonly areas = zones.length;
+  protected readonly measures = measurementSummary(this.today, inject(MeasurementStore).rows());
+  protected readonly weight = weightSummary(this.weights.firsts());
+  protected readonly shortDay = shortDay;
+  protected readonly label = label;
+  protected readonly dateOf = dateOf;
+  protected readonly kg = kg;
+  protected readonly cm = cm;
+  protected readonly change = change;
+  protected fullDate(day: string) {
+    return label(day, { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+}

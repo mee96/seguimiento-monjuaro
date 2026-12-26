@@ -373,6 +373,18 @@ describe('Access', () => {
 });
 
 describe('Inicio', () => {
+  it('opens the injection form without selecting a day or a planned date', async () => {
+    const { open, app, stable, router } = setup(ready);
+    await open('/');
+    app.querySelector<HTMLAnchorElement>('app-home a[href="/registrar/inyeccion"]')!.click();
+    await stable();
+    expect(router.url).toBe('/registrar/inyeccion');
+    expect(app.querySelectorAll('app-moment .days [aria-pressed="false"]').length).toBeGreaterThan(
+      0,
+    );
+    expect(app.querySelector('app-moment .days [aria-pressed="true"]')).toBeNull();
+    expect(app.querySelector<HTMLSelectElement>('#plan')?.value).toBe('unset');
+  });
   it.each(['one', 'two', 'unavailable'])(
     'offers setup only for one verified factor (%s)',
     async (mode) => {
@@ -483,6 +495,20 @@ describe('Measurement navigation', () => {
   const date = 'input[type=date]';
   const add = 'Añadir a los datos de ejemplo';
   const apply = 'Aplicar a los datos de ejemplo';
+  it('shows a new measurement on returning home without reloading', async () => {
+    const { open, app, button, input, stable } = setup(ready);
+    await open('/');
+    expect(app.textContent).not.toContain('32,7 cm');
+    app.querySelector<HTMLAnchorElement>('a[href="/registrar/medidas"]')!.click();
+    await stable();
+    button('Hoy').click();
+    input('#neck', '32,7');
+    button(add).click();
+    await stable();
+    app.querySelector<HTMLAnchorElement>('nav a[href="/"]')!.click();
+    await stable();
+    expect(app.querySelector('app-home')?.textContent).toContain('32,7 cm');
+  });
   it('starts blank, announces errors and focuses the first one', async () => {
     const { open, app, stable, button, input } = setup(ready);
     await open(route);

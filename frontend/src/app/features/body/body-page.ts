@@ -5,7 +5,17 @@ import { local, label } from '../../shared/dates';
 import { MeasurementStore } from './measurement-store';
 import { summaries, cm, change } from './measurements';
 import { WeightStore } from './weight-store';
-import { groups, kg, dateOf, Reading, methods, scales, decimal, estimates } from './weight';
+import {
+  weightDifference,
+  groups,
+  kg,
+  dateOf,
+  Reading,
+  methods,
+  scales,
+  decimal,
+  estimates,
+} from './weight';
 
 @Component({
   selector: 'app-body',
@@ -34,8 +44,5 @@ export class BodyPage {
     const { day, time } = local(new Date(r.measuredAt), this.zone);
     return label(day, { dateStyle: 'long' }) + ' · ' + time;
   }
-  protected difference(latest: Reading, base: Reading) {
-    const delta = Math.round(latest.weightKg * 100) - Math.round(base.weightKg * 100);
-    return (delta < 0 ? '−' : delta > 0 ? '+' : '') + kg(Math.abs(delta) / 100);
-  }
+  protected readonly difference = weightDifference;
 }
