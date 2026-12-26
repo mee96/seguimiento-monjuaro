@@ -1,11 +1,11 @@
 import { TransportError } from './sync-transport';
-import { DAY_CHILD_TABLES, OpKind, SyncTable } from './sync-types';
+import { OpKind, REFERENCES, SyncTable } from './sync-types';
 
 /** What to do after a failed request. */
 export type ErrorAction =
   /** Nothing reached the database, or it rolled back: send again with the same opId. */
   | { readonly kind: 'retry' }
-  /** A section or symptom whose day is not on the server (yet): a few more tries, then failed. */
+  /** A row whose parent is not on the server (yet): a few more tries, then failed. */
   | { readonly kind: 'retry-limited' }
   /** The access token expired: refresh the session once, then send again. */
   | { readonly kind: 'refresh' }
@@ -40,7 +40,7 @@ function isPermanent(code: string): boolean {
 /** PostgREST codes for an expired or invalid access token. */
 const JWT_CODES = new Set(['PGRST301', 'PGRST302', 'PGRST303']);
 
-/** How many times a section or symptom is tried while its day does not exist on the server. */
+/** How many times a row is tried while a row it points to does not exist on the server. */
 export const MISSING_DAY_ATTEMPTS = 5;
 
 export function classifyError(error: TransportError, kind: OpKind, table: SyncTable): ErrorAction {
@@ -63,7 +63,7 @@ export function classifyError(error: TransportError, kind: OpKind, table: SyncTa
   if (code === '23505' && kind === 'insert') {
     return { kind: 'unique' };
   }
-  if (code === '23503' && kind === 'insert' && DAY_CHILD_TABLES.includes(table)) {
+  if (code === '23503' && kind !== 'delete' && REFERENCES[table]) {
     return { kind: 'retry-limited' };
   }
   if (httpStatus >= 500 && !(code && isPermanent(code))) {

@@ -7,7 +7,7 @@ import { SUPABASE_CLIENT } from '../supabase/supabase-client';
 import { indexedDbOutboxFactory } from './indexeddb-outbox-store';
 import { OutboxStoreFactory } from './outbox-store';
 import { SupabaseTransport } from './supabase-transport';
-import { ChildOptions, GateResult, SignOutHold, SyncEngine, SyncGate } from './sync-engine';
+import { EnqueueOptions, GateResult, SignOutHold, SyncEngine, SyncGate } from './sync-engine';
 import { SyncTransport } from './sync-transport';
 import {
   ConfirmedChange,
@@ -170,8 +170,12 @@ export class SyncService implements OnDestroy {
     void this.closeEngine();
   }
 
-  enqueueInsert(table: SyncTable, row: JsonObject): Promise<string> {
-    return this.withEngine((e) => e.enqueueInsert(table, row));
+  enqueueInsert(
+    table: SyncTable,
+    row: JsonObject,
+    options?: Pick<EnqueueOptions, 'dependsOn'>,
+  ): Promise<string> {
+    return this.withEngine((e) => e.enqueueInsert(table, row, options));
   }
 
   enqueueSave(
@@ -179,7 +183,7 @@ export class SyncService implements OnDestroy {
     id: string,
     baseVersion: number,
     changes: JsonObject,
-    options?: ChildOptions,
+    options?: EnqueueOptions,
   ): Promise<string> {
     return this.withEngine((e) => e.enqueueSave(table, id, baseVersion, changes, options));
   }
@@ -188,7 +192,7 @@ export class SyncService implements OnDestroy {
     table: SyncTable,
     id: string,
     baseVersion: number,
-    options?: ChildOptions,
+    options?: EnqueueOptions,
   ): Promise<string> {
     return this.withEngine((e) => e.enqueueDelete(table, id, baseVersion, options));
   }

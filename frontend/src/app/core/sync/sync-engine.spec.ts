@@ -403,6 +403,8 @@ describe('SyncEngine', () => {
       baseVersion: null,
       payload: day(),
       dayId: null,
+      parents: [],
+      dependsOn: [],
       createdAt: 1,
       attempts: 0,
       missingDayAttempts: 0,
