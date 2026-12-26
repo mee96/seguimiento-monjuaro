@@ -267,13 +267,23 @@ export class SupabaseTransport implements SyncTransport {
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
-    const rows = Array.isArray(data) ? data.filter(isObject) : [];
-    if (rows.length > 1) {
+    // At most one entry, and exactly the shape asked for; anything else is not trusted.
+    if (!Array.isArray(data) || data.length > 1) {
       return MALFORMED;
     }
-    const first = rows.find((r) => r['table_name'] === table);
-    const row = first?.['old_row'];
-    return { ok: true, value: isObject(row) ? row : null };
+    if (data.length === 0) {
+      return { ok: true, value: null };
+    }
+    const [first] = data as unknown[];
+    if (
+      !isObject(first) ||
+      first['table_name'] !== table ||
+      typeof first['old_version'] !== 'number' ||
+      !isObject(first['old_row'])
+    ) {
+      return MALFORMED;
+    }
+    return { ok: true, value: first['old_row'] };
   }
 
   list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {

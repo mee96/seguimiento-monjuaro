@@ -131,6 +131,8 @@ export class SyncEngine {
   private signingOut = false;
   /** This engine's own sign-out mark and the release of its lock. */
   private signOut: { token: string; release: () => void } | null = null;
+  /** beginSignOut and cancelSignOut run one at a time, in the order they were called. */
+  private signOutChain: Promise<unknown> = Promise.resolve();
   /** A write about the entry just sent was refused by the store (another tab, sign-out). */
   private refused = false;
   private running: Promise<void> | null = null;
@@ -391,16 +393,39 @@ export class SyncEngine {
    * already being stored or sent, then reads the outbox again from the device. The list it
    * returns is final until cancelSignOut(): nothing can be added or confirmed meanwhile.
    */
-  async beginSignOut(): Promise<PendingSummaryItem[]> {
+  beginSignOut(): Promise<PendingSummaryItem[]> {
+    return this.oneAtATime(() => this.startSignOut());
+  }
+
+  private async startSignOut(): Promise<PendingSummaryItem[]> {
+    if (this.closed) {
+      throw new SyncError('closed');
+    }
     this.signingOut = true;
     this.pause('signing-out');
     // Shared by every tab: from here no tab can add, confirm or resolve an entry. The lock is
     // taken before the mark is stored, so a mark without a held lock is always a leftover.
-    if (!this.signOut) {
+    // Without Web Locks there is no shared mark: a mark nobody can prove alive would block
+    // every tab after a reload, so only this tab stops.
+    const hold = this.deps.signOutHold;
+    if (!this.signOut && hold) {
       const token = this.deps.newId();
-      const release = (await this.deps.signOutHold?.hold(token)) ?? (() => undefined);
+      let release: (() => void) | null = null;
+      try {
+        release = await hold.hold(token);
+        await this.deps.store.addSigningOut(token);
+        if (this.closed) {
+          // The engine closed meanwhile (signed out or another user): leave nothing behind.
+          await this.deps.store.removeSigningOut([token]);
+          throw new SyncError('closed');
+        }
+      } catch (error) {
+        // Nothing is half done: sign-out did not start, and she can try again.
+        release?.();
+        this.resume('signing-out');
+        throw error;
+      }
       this.signOut = { token, release };
-      await this.deps.store.addSigningOut(token);
     }
     while (this.running || this.writes.size > 0) {
       await Promise.allSettled([this.running, ...this.writes]);
@@ -414,15 +439,23 @@ export class SyncEngine {
   }
 
   /** She chose not to sign out: changes are accepted and sent again, in every tab. */
-  async cancelSignOut(): Promise<void> {
-    const own = this.signOut;
-    if (own) {
-      // Only this sign-out's mark: another tab that is signing out keeps its own.
-      await this.deps.store.removeSigningOut([own.token]);
-      own.release();
-      this.signOut = null;
-    }
-    this.resume('signing-out');
+  cancelSignOut(): Promise<void> {
+    return this.oneAtATime(async () => {
+      const own = this.signOut;
+      if (own) {
+        // Only this sign-out's mark: another tab that is signing out keeps its own.
+        await this.deps.store.removeSigningOut([own.token]);
+        own.release();
+        this.signOut = null;
+      }
+      this.resume('signing-out');
+    });
+  }
+
+  private oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.signOutChain.then(fn, fn);
+    this.signOutChain = run.catch(() => undefined);
+    return run;
   }
 
   /** The session changed (new TOTP, sign-in, refresh): try again what the server refused. */
@@ -473,9 +506,14 @@ export class SyncEngine {
     this.closed = true;
     this.cancelTimer?.();
     this.cancelTimer = null;
-    // Signed out (or the user changed): the mark is released and removed by whoever finds it.
-    this.signOut?.release();
+    // Signed out (or the user changed): the mark is removed now if it can be, and its lock is
+    // released, so any tab that still finds it removes it.
+    const own = this.signOut;
     this.signOut = null;
+    if (own) {
+      void this.deps.store.removeSigningOut([own.token]).catch(() => undefined);
+      own.release();
+    }
     this.deps.store.close();
   }
 
@@ -1000,11 +1038,9 @@ export class SyncEngine {
     if (tokens.length === 0) {
       return false;
     }
+    // Without Web Locks no tab stores a mark, so any mark found is left from an older version.
     const hold = this.deps.signOutHold;
-    if (!hold) {
-      return true;
-    }
-    const held = new Set(await hold.held(tokens));
+    const held = new Set(hold ? await hold.held(tokens) : []);
     const stale = tokens.filter((t) => !held.has(t) && t !== this.signOut?.token);
     if (stale.length > 0) {
       await this.deps.store.removeSigningOut(stale);

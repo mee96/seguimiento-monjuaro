@@ -36,8 +36,13 @@ interface Options {
   ids?: string;
 }
 
+/** The tabs opened on one outbox share one set of Web Locks, as in one browser. */
+const holdsByOutbox = new WeakMap<object, ReturnType<typeof holdRegistry>>();
+
 async function setup(options: Options = {}) {
   const outbox = options.factory ?? memoryOutboxFactory();
+  const holds = holdsByOutbox.get(outbox) ?? holdRegistry();
+  holdsByOutbox.set(outbox, holds);
   const server = options.server ?? new FakeServer();
   let clock = 1_000_000;
   let ids = 0;
@@ -61,6 +66,7 @@ async function setup(options: Options = {}) {
       timers.push(ms);
       return () => undefined;
     },
+    signOutHold: holds,
     ...options.extra,
   });
   const later = async (ms = 600_000) => {
@@ -288,7 +294,7 @@ describe('SyncEngine, audit regressions', () => {
     await expect(engine.enqueueInsert('diary_day', { ...day(), id: ROW })).rejects.toThrow(
       new SyncError('signing-out'),
     );
-    engine.cancelSignOut();
+    await engine.cancelSignOut();
     await engine.flush();
     expect(engine.state().complete).toBe(true);
   });
@@ -492,6 +498,89 @@ describe('SyncEngine, audit regressions', () => {
     await tabB.engine.cancelSignOut();
     await tabC.engine.enqueueInsert('diary_day', day());
     expect(tabC.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: two sign-outs started at once in one tab leave no mark behind after cancel', async () => {
+    const factory = memoryOutboxFactory();
+    const tab = await setup({ factory });
+    const other = await setup({ factory, ids: 'b' });
+    await Promise.all([tab.engine.beginSignOut(), tab.engine.beginSignOut()]);
+    expect(factory.data.get(USER)?.signingOut).toHaveLength(1);
+    await tab.engine.cancelSignOut();
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+    await other.engine.enqueueInsert('diary_day', day());
+    expect(other.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: a mark that could not be stored fails the sign-out, and a new one stores it', async () => {
+    const factory = memoryOutboxFactory();
+    let failOnce = true;
+    const tab = await setup({
+      factory,
+      store: (inner) => ({
+        userId: inner.userId,
+        list: () => inner.list(),
+        add: (e) => inner.add(e),
+        commit: (w) => inner.commit(w),
+        addSigningOut: (t) => {
+          if (failOnce) {
+            failOnce = false;
+            return Promise.reject(new Error('disk full'));
+          }
+          return inner.addSigningOut(t);
+        },
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
+        close: () => inner.close(),
+      }),
+    });
+    const other = await setup({ factory, ids: 'b' });
+    await expect(tab.engine.beginSignOut()).rejects.toThrow('disk full');
+    expect(tab.engine.state().paused).toEqual([]);
+    await tab.engine.beginSignOut();
+    await expect(other.engine.enqueueInsert('diary_day', day())).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+  });
+
+  it('S-14: a tab closed while its sign-out starts leaves no mark or lock behind', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const granted = deferred<void>();
+    const asked = deferred<void>();
+    const tab = await setup({
+      factory,
+      extra: {
+        signOutHold: {
+          hold: async (t) => {
+            asked.resolve();
+            await granted.promise;
+            return holds.hold(t);
+          },
+          held: (t) => holds.held(t),
+        },
+      },
+    });
+    const starting = tab.engine.beginSignOut();
+    await asked.promise; // the lock is being taken
+    tab.engine.close();
+    granted.resolve();
+    await expect(starting).rejects.toThrow(new SyncError('closed'));
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+    expect(await holds.held(['op-1', 'op-2', 'op-3'])).toEqual([]);
+  });
+
+  it('S-14: without Web Locks a sign-out stops only its tab and never blocks the next one', async () => {
+    const factory = memoryOutboxFactory();
+    factory.data.set(USER, { rows: new Map(), seq: 0, signingOut: ['legacy'] });
+    const before = await setup({ factory, extra: { signOutHold: undefined } });
+    await before.engine.beginSignOut();
+    expect(factory.data.get(USER)?.signingOut).toEqual(['legacy']);
+    before.engine.close();
+    const after = await setup({ factory, ids: 'b', extra: { signOutHold: undefined } });
+    await after.engine.enqueueInsert('diary_day', day());
+    expect(after.engine.state().pending).toBe(1);
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
   });
 
   it('S-14: another tab sends nothing while one is signing out', async () => {
@@ -734,6 +823,29 @@ describe('SupabaseTransport, audit regressions', () => {
     expect(history.filters).toEqual([`record_id=${DAY}`, 'table_name=diary_day']);
     expect(history.orders).toEqual(['old_version asc', 'changed_at asc']);
     expect(history.limits).toEqual([1]);
+  });
+
+  it('S-02: a history answer that is not exactly one well-formed entry is not trusted', async () => {
+    const valid = { table_name: 'diary_day', old_version: 1, old_row: day(4) };
+    for (const data of [
+      [null, valid],
+      [valid, valid],
+      [{ ...valid, old_version: '1' }],
+      [{ ...valid, table_name: 'body_reading' }],
+      [{ ...valid, old_row: null }],
+      { ...valid },
+    ]) {
+      const { load } = client({ data, error: null, status: 200 });
+      expect(await new SupabaseTransport(load).readInsertedRow('diary_day', DAY)).toEqual({
+        ok: false,
+        error: { httpStatus: 200, code: 'malformed-response' },
+      });
+    }
+    const empty = client({ data: [], error: null, status: 200 });
+    expect(await new SupabaseTransport(empty.load).readInsertedRow('diary_day', DAY)).toEqual({
+      ok: true,
+      value: null,
+    });
   });
 
   it('S-15: reads every page, so a match past the first thousand rows is found', async () => {
