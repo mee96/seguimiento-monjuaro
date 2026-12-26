@@ -74,3 +74,13 @@ article section + section {
     }
   }
 }
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 2.75rem;
+  padding-block: var(--space-10);
+  scroll-margin-bottom: 7rem;
+}
+details section {
+  padding-block: var(--space-10);
+}

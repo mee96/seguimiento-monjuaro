@@ -17,3 +17,9 @@ input[type='date']:focus-within {
   outline-offset: 3px;
   box-shadow: 0 0 0 3px var(--c-superficie);
 }
+@container (width < 16rem) {
+  input[type='date'] {
+    padding-inline: var(--space-4);
+    font-size: min(1em, 7cqi);
+  }
+}

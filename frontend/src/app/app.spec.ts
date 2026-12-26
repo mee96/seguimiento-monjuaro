@@ -1,3 +1,4 @@
+import { MeasurementStore } from './features/body/measurement-store';
 import { AuthFailure, AuthFailureKind } from './core/auth/auth-failure';
 import { NOW_SECONDS, SessionService } from './core/auth/session.service';
 import { fakeSupabase, FakeAuthState } from './core/auth/testing/fake-supabase';
@@ -203,6 +204,7 @@ describe('Route protection', () => {
       ...pages,
       ['/tratamiento/pauta'],
       ['/tratamiento/fechas'],
+      ['/registrar/medidas'],
       ['/unknown'],
       ['/registrar/inyeccion'],
     ])('protects %s while ' + name, async (url) => {
@@ -415,6 +417,7 @@ describe('Treatment navigation', () => {
       '/diario',
       '/tratamiento',
       '/registrar/peso',
+      '/registrar/medidas',
     ]);
     app.querySelector<HTMLAnchorElement>('a[href="/registrar/inyeccion"]')!.click();
     await stable();
@@ -472,5 +475,103 @@ describe('Treatment navigation', () => {
     await stable();
     expect(app.querySelectorAll('.history app-entry-card')).toHaveLength(4);
     expect(app.querySelector('.history app-entry-card')?.textContent).toContain('1,25 mg');
+  });
+});
+
+describe('Measurement navigation', () => {
+  const route = '/registrar/medidas';
+  const date = 'input[type=date]';
+  const add = 'Añadir a los datos de ejemplo';
+  const apply = 'Aplicar a los datos de ejemplo';
+  it('starts blank, announces errors and focuses the first one', async () => {
+    const { open, app, stable, button, input } = setup(ready);
+    await open(route);
+    expect(app.querySelector('nav .active')?.getAttribute('href')).toBe('/registrar');
+    expect(app.querySelectorAll('[inputmode=decimal]')).toHaveLength(9);
+    expect(app.querySelector('input:checked')).toBeNull();
+    button(add).click();
+    await stable();
+    expect(document.activeElement).toBe(app.querySelector(date));
+    expect(app.textContent).toContain('Escribe al menos una medida.');
+    button('Hoy').click();
+    input('#neck', '10.00');
+    button(add).click();
+    await stable();
+    expect(document.activeElement?.id).toBe('neck');
+    expect(app.querySelector<HTMLInputElement>('#neck')?.value).toBe('10.00');
+    input('#neck', '10,0');
+    button(add).click();
+    await stable();
+    expect(app.textContent).toContain('Añadido a los datos de ejemplo.');
+    expect(app.textContent).toContain('10,0 cm');
+  });
+  it('requires explicit correction when a day conflicts and keeps the original identity and flag', async () => {
+    const { open, app, stable, button, input, router } = setup(ready);
+    await open(route);
+    const store = TestBed.inject(MeasurementStore);
+    const chest = store.rows().find((r) => r.zoneId === 'chest')!;
+    const field = input('#chest', '91,5');
+    input(date, chest.measuredOn);
+    expect(app.textContent).toContain('Ya hay una medida de esta zona ese día.');
+    button(add).click();
+    await stable();
+    expect(store.rows()).toHaveLength(7);
+    expect(document.activeElement).toBe(field);
+    app.querySelector<HTMLButtonElement>('#correct-chest')!.click();
+    await stable();
+    expect(field.value).toBe('91,5');
+    button(apply).click();
+    await stable();
+    expect(router.url).toBe('/cuerpo');
+    expect(store.rows()).toHaveLength(7);
+    expect(store.rows().find((r) => r.id === chest.id)).toEqual({ ...chest, valueCm: 91.5 });
+    expect(app.textContent).toContain('Cambios aplicados a los datos de ejemplo.');
+  });
+  it('opens the chosen history entry without URL data, rejects an empty correction and allows undo', async () => {
+    const { open, app, stable, button, input, router } = setup(ready);
+    await open('/cuerpo');
+    const history = app.querySelector('details:has([aria-label="Historial de Cintura"])')!;
+    history.querySelector('summary')!.click();
+    history.querySelector('button')!.click();
+    await stable();
+    expect(router.url).toBe(route);
+    expect(document.title).toBe('Medidas');
+    expect(app.querySelector<HTMLInputElement>('#waist')?.value).toBe('79,5');
+    input('#waist', '');
+    button(apply).click();
+    await stable();
+    expect(app.textContent).toContain('Escribe una medida entre 10 y 200 cm');
+    button('No corregir').click();
+    await stable();
+    expect(app.querySelector('#waist')).toBeNull();
+    expect(app.textContent).toContain('Ya registrada ese día: 79,5 cm.');
+  });
+  it('cancels a day change or discards only open corrections', async () => {
+    const { open, app, input, button, stable } = setup(ready);
+    await open(route);
+    const store = TestBed.inject(MeasurementStore);
+    const day = store.rows().find((r) => r.zoneId === 'hip')!.measuredOn;
+    const dialog = app.querySelector('dialog')!;
+    dialog.showModal = () => (dialog.open = true);
+    dialog.close = () => (dialog.open = false);
+    const field = input(date, day);
+    app.querySelector<HTMLButtonElement>('#correct-hip')!.click();
+    await stable();
+    input('#hip', '101');
+    const neck = input('#neck', '30');
+    button('Hoy').click();
+    await stable();
+    expect(dialog.open).toBe(true);
+    button('Seguir editando').click();
+    await stable();
+    expect(field.value).toBe(day);
+    expect(app.querySelector<HTMLInputElement>('#hip')?.value).toBe('101');
+    button('Hoy').click();
+    await stable();
+    button('Cambiar de día').click();
+    await stable();
+    expect(field.value).toBe(store.today());
+    expect(app.querySelector<HTMLInputElement>('#hip')?.value).toBe('');
+    expect(neck.value).toBe('30');
   });
 });

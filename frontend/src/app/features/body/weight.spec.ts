@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { BodyPage } from './body-page';
+import { MeasurementStore } from './measurement-store';
 import { WeightStore } from './weight-store';
 import { draft, Draft, first, groups, ordered, Reading, validate } from './weight';
 const zone = 'Europe/Madrid';
@@ -108,6 +109,7 @@ it('renders an empty history without a zero or a latest weight', () => {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
+      { provide: MeasurementStore, useValue: { rows: () => [] } },
       { provide: WeightStore, useValue: { zone: () => zone, firsts: () => [], rows: () => [] } },
     ],
   });

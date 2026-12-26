@@ -4,6 +4,12 @@
     Son recordatorios de tu pauta. Una fecha prevista nunca cuenta como inyección puesta.
   </p>
   <div class="stack">
+    <div role="status">
+      @if (added()) {
+        {{ added() }} {{ added() === 1 ? 'fecha añadida' : 'fechas añadidas' }} a los datos de
+        ejemplo.
+      }
+    </div>
     @for (form of forms; track form.id) {
       @let id = form.id;
       @let f = fields[id];
@@ -91,7 +97,16 @@
         <strong>{{ label(item.plan.plannedOn, { dateStyle: 'long' }) }}</strong>
         <p>{{ item.status }}</p>
         @if (!item.covered) {
-          <button class="secondary" type="button" (click)="store.toggle(item.plan)">
+          <button
+            [attr.aria-label]="
+              (item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha') +
+              ' del ' +
+              label(item.plan.plannedOn, { dateStyle: 'long' })
+            "
+            class="secondary"
+            type="button"
+            (click)="store.toggle(item.plan)"
+          >
             {{ item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha' }}
           </button>
         }

@@ -82,3 +82,12 @@ export function validateMoment(d: MomentFields, zone: string, now: Date) {
   }
   return { errors, moment };
 }
+
+export function validDay(day: string) {
+  return (
+    /^\d{4}-\d\d-\d\d$/.test(day) &&
+    !day.startsWith('0000') &&
+    Number.isFinite(Date.parse(day)) &&
+    shift(day, 0) === day
+  );
+}

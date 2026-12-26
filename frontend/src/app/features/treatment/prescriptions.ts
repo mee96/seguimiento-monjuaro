@@ -1,18 +1,11 @@
-import { difference, shift } from './dates';
+import { difference, shift, validDay } from './dates';
 import { doseValue, Prescription } from './treatment';
 
 export type PrescriptionFields = Record<Exclude<keyof Prescription, 'id'>, string>;
 export type Change = { mode: 'create' } | { mode: 'edit' | 'replace'; previous: Prescription };
 export type Decision = 'cancel' | 'keep';
 
-export function validDay(day: string) {
-  return (
-    /^\d{4}-\d\d-\d\d$/.test(day) &&
-    !day.startsWith('0000') &&
-    Number.isFinite(Date.parse(day)) &&
-    shift(day, 0) === day
-  );
-}
+export { validDay } from './dates';
 export function contains(rx: Prescription, day: string) {
   return rx.startsOn <= day && (!rx.endsOn || day <= rx.endsOn);
 }

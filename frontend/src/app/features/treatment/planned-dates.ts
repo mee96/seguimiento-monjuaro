@@ -19,6 +19,7 @@ type Fields = typeof empty;
   styleUrls: ['../../shared/form.scss', './layout.scss', './options.scss'],
 })
 export class PlannedDates extends TreatmentForm {
+  protected readonly added = signal(0);
   protected readonly forms = [
     { id: 'generated', title: 'Generar desde la pauta' },
     { id: 'manual', title: 'Añadir una fecha' },
@@ -53,6 +54,7 @@ export class PlannedDates extends TreatmentForm {
     return Object.values(this.fields).some((fields) => Object.values(fields).some(Boolean));
   }
   protected patch(id: keyof typeof this.fields, key: keyof Fields, value: string) {
+    this.added.set(0);
     this.fields[id][key] = value;
     this.errors[id] = {};
     if (id === 'generated') this.rows.set([]);
@@ -85,6 +87,7 @@ export class PlannedDates extends TreatmentForm {
         return;
       }
       if (this.store.addDates(rx, days, 'manual')) {
+        this.added.set(1);
         this.fields.manual = { ...empty };
         this.rows.update((rows) =>
           rows.map((row) => (row.day === first ? { ...row, checked: false } : row)),
@@ -97,15 +100,17 @@ export class PlannedDates extends TreatmentForm {
   }
   protected add() {
     const rx = this.prescription(this.fields.generated.prescription);
+    const count = this.checked().length;
     if (
       rx &&
-      this.checked().length &&
+      count &&
       this.store.addDates(
         rx,
         this.checked().map((d) => d.day),
         'generated',
       )
     ) {
+      this.added.set(count);
       this.fields.generated = { ...empty };
       this.rows.set([]);
     }

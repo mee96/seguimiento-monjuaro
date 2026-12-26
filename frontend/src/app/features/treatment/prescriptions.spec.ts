@@ -420,3 +420,27 @@ describe('Treatment forms', () => {
     expect(store.records()).toHaveLength(3);
   });
 });
+
+it('names both date actions and announces manual and generated counts', () => {
+  setup();
+  const { root, click, change } = render(PlannedDates);
+  const actions = () => Array.from(root.querySelectorAll('section button'));
+  for (const action of actions()) {
+    expect(action.getAttribute('aria-label')).toBe(
+      action.textContent.trim() +
+        ' del ' +
+        action.parentElement?.querySelector('strong')?.textContent,
+    );
+  }
+  change('#manual select', 'sample');
+  change('#manual input', today);
+  click('#manual button');
+  const status = root.querySelector('[role=status]')!;
+  expect(status.textContent.trim()).toBe('1 fecha añadida a los datos de ejemplo.');
+  change('#generated select', 'sample');
+  change('#generated label:nth-of-type(2) input', shift(today, 40));
+  change('#generated label:nth-of-type(3) input', shift(today, 89));
+  click('#generated [type=submit]');
+  click('#generated button[type=button]');
+  expect(status.textContent.trim()).toBe('8 fechas añadidas a los datos de ejemplo.');
+});
