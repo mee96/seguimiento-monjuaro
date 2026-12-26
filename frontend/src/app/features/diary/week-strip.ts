@@ -20,12 +20,12 @@ import { dayInfo, type Diary } from './diary';
     <div class="days">
       @for (day of days(); track day.id) {
         <button
-          [attr.aria-label]="day.label"
+          [attr.aria-label]="day.label + ', ' + day.short + ' ' + day.number"
           [attr.aria-pressed]="day.id === selected()"
           [disabled]="day.id > today()"
           (click)="pick.emit(day.id)"
         >
-          <small>{{ day.short }}</small><strong>{{ day.number }}</strong
+          <small>{{ day.short }}&ngsp;</small><strong>{{ day.number }}</strong
           ><span [class]="day.mark"></span>
         </button>
       }

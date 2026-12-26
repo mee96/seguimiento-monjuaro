@@ -1,0 +1,149 @@
+import { expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { test, email, password, code } from './auth';
+
+// Keep Auth requests visible to routing. The offline test runs with the worker enabled.
+test.use({ serviceWorkers: 'block' });
+function heading(page: Page, name: string) {
+  return page.getByRole('heading', { name, exact: true });
+}
+function button(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true });
+}
+async function login(page: Page, value = password) {
+  await page.getByLabel('Correo').fill(email);
+  await page.getByLabel('Contraseña').fill(value);
+  await button(page, 'Continuar').click();
+}
+async function verify(page: Page, value = code) {
+  await page.getByLabel('Escribe el código de 6 cifras').fill(value);
+  await button(page, 'Verificar').click();
+}
+async function signedOut(page: Page) {
+  await expect(heading(page, 'Entrar')).toBeVisible();
+  await expect(page).toHaveURL('/acceso');
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+}
+test.describe('wrong password', () => {
+  test.use({ rejection: 'password' });
+  test('stays on Entrar', async ({ page }) => {
+    await page.goto('/');
+    await login(page, 'wrong');
+    await expect(page.getByRole('alert')).toHaveText('El correo o la contraseña no son correctos.');
+    await signedOut(page);
+  });
+});
+test.describe('wrong code', () => {
+  test.use({ rejection: 'code' });
+  test('stays on Código', async ({ page }) => {
+    await page.goto('/');
+    await login(page);
+    await verify(page, '000000');
+    await expect(page.getByRole('alert')).toHaveText(
+      'El código no es válido o ha caducado. Prueba con el siguiente.',
+    );
+    await expect(heading(page, 'Código')).toBeVisible();
+    await expect(page).toHaveURL('/acceso');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+  });
+});
+function navigate(page: Page, name: string) {
+  return page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+}
+test('sign out protects history and direct links', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(heading(page, 'Inicio')).toBeVisible();
+  await navigate(page, 'Diario');
+  await navigate(page, 'Inicio');
+  const logout = page.waitForResponse('https://example.invalid/auth/v1/logout*');
+  await button(page, 'Cerrar sesión').click();
+  expect((await logout).status()).toBe(204);
+  await signedOut(page);
+  await page.goBack();
+  await signedOut(page);
+  await page.goto('/diario');
+  await signedOut(page);
+});
+test('protected routes redirect before loading the screen', async ({ page }) => {
+  // The shell can redirect a second time after a broken guard. A protected lazy
+  // module must never load, even if the final URL looks correct.
+  const scripts = () =>
+    page.evaluate(() =>
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter((name) => name.endsWith('.js')),
+    );
+  await page.goto('/acceso');
+  await signedOut(page);
+  const publicScripts = await scripts();
+  for (const path of [
+    '/',
+    '/diario',
+    '/registrar',
+    '/registrar/inyeccion',
+    '/registrar/peso',
+    '/registrar/medidas',
+    '/cuerpo',
+    '/tratamiento',
+    '/tratamiento/pauta',
+    '/tratamiento/fechas',
+  ]) {
+    await test.step(path, async () => {
+      await page.goto(path);
+      await signedOut(page);
+      expect((await scripts()).filter((name) => !publicScripts.includes(name))).toEqual([]);
+    });
+  }
+});
+async function check(page: Page, title: string) {
+  await test.step(title, async () => {
+    await expect(heading(page, title)).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      violations.map((v) => [v.id, v.nodes.map((n) => n.html)]),
+      title,
+    ).toEqual([]);
+  });
+}
+test('accessible sign-in and navigation', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/');
+  await check(page, 'Entrar');
+  await login(page);
+  await check(page, 'Código');
+  await verify(page);
+  await check(page, 'Inicio');
+  await navigate(page, 'Diario');
+  await expect(button(page, 'Hoy')).toHaveAttribute('aria-pressed', 'true');
+  await check(page, 'Diario');
+  await button(page, 'Mes').click();
+  await expect(page.getByRole('region', { name: 'Calendario del diario' })).toBeVisible();
+  await check(page, 'Diario');
+  await navigate(page, 'Registrar');
+  await check(page, 'Registrar');
+  for (const name of ['Inyección', 'Peso', 'Medidas']) {
+    await page.getByRole('link', { name: new RegExp('^' + name) }).click();
+    await check(page, name);
+    await navigate(page, 'Registrar');
+  }
+  await navigate(page, 'Cuerpo');
+  await check(page, 'Cuerpo');
+  await navigate(page, 'Tratamiento');
+  await check(page, 'Tratamiento');
+  await page.getByRole('button', { name: /^(Nueva|Crear) pauta$/ }).click();
+  await check(page, 'Pauta');
+  await navigate(page, 'Tratamiento');
+  await button(page, 'Fechas previstas').click();
+  await check(page, 'Fechas previstas');
+});

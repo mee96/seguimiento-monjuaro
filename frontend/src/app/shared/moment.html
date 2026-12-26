@@ -3,12 +3,12 @@
   @for (day of days(); track day) {
     <button
       type="button"
-      [attr.aria-label]="label(day)"
+      [attr.aria-label]="label(day, { weekday: 'short' }) + ' ' + label(day)"
       [attr.aria-pressed]="!other() && d.day === day"
       [attr.aria-invalid]="!!e.day && !other()"
       (click)="other.set(false); changed.emit({ day })"
     >
-      {{ label(day, { weekday: 'short' }) }}<strong>{{ +day.slice(-2) }}</strong>
+      {{ label(day, { weekday: 'short' }) }}&ngsp;<strong>{{ +day.slice(-2) }}</strong>
     </button>
   }
 </div>

@@ -76,3 +76,28 @@ Missing or invalid values stop the command and remove any previous generated fil
 Blank values count as missing. Only when `GITHUB_ACTIONS=true` and **both** values
 are missing does the script announce and use placeholders (`https://example.invalid`
 and `ci-placeholder`) for the build check. Setting `CI=true` alone does not enable them.
+
+## Browser and accessibility tests
+
+From `frontend/` with Node 22, run:
+
+```sh
+npm ci
+npx playwright install --with-deps chromium webkit
+npm run e2e
+```
+
+The runner builds for production with fictional public values, without loading
+`.env`, and serves the build at `http://localhost:4173`. As with a regular build,
+the generated Angular environment is replaced. Run your usual build again before
+using the output for anything else.
+
+Chromium and WebKit run at 390 × 844 with touch and at 1280 × 900. The tests
+exercise password and code sign-in, redirects, navigation and sign-out with
+mocked Auth responses. They check horizontal overflow and run axe on both
+sign-in steps and each main screen. Only Chromium tests offline startup with
+the service worker.
+
+These checks do not cover a live backend, saved data, sync or conflicts, factor
+enrolment, visual comparisons or Firefox. Automated checks cannot establish
+full accessibility. WebKit does not replace testing Safari on a real iPhone.
