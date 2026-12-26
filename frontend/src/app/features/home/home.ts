@@ -1,3 +1,4 @@
+import { AppUpdates } from '../../app-updates';
 import { Component, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SessionService } from '../../core/auth/session.service';
@@ -21,6 +22,7 @@ import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from '
   styleUrls: ['../treatment/layout.scss', './home.scss'],
 })
 export class Home {
+  protected readonly updates = inject(AppUpdates);
   private readonly session = inject(SessionService);
   protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });
   private readonly treatment = inject(TreatmentStore);

@@ -1,3 +1,6 @@
+import { SwUpdate, VersionEvent, UnrecoverableStateEvent } from '@angular/service-worker';
+import { Subject } from 'rxjs';
+import { AppUpdates } from './app-updates';
 import { MeasurementStore } from './features/body/measurement-store';
 import { AuthFailure, AuthFailureKind } from './core/auth/auth-failure';
 import { NOW_SECONDS, SessionService } from './core/auth/session.service';
@@ -599,5 +602,81 @@ describe('Measurement navigation', () => {
     expect(field.value).toBe(store.today());
     expect(app.querySelector<HTMLInputElement>('#hip')?.value).toBe('');
     expect(neck.value).toBe('30');
+  });
+});
+
+describe('App updates', () => {
+  function withWorker(isEnabled = true) {
+    const worker = {
+      isEnabled,
+      versionUpdates: new Subject<VersionEvent>(),
+      unrecoverable: new Subject<UnrecoverableStateEvent>(),
+      checkForUpdate: vi.fn<SwUpdate['checkForUpdate']>().mockResolvedValue(false),
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: SwUpdate, useValue: worker }] });
+    const page = setup({ ...ready, factors: one });
+    const reload = vi
+      .spyOn(TestBed.inject(AppUpdates), 'reload')
+      .mockImplementation(() => undefined);
+    return { ...page, worker, reload };
+  }
+
+  const heading = 'Hay una versión nueva';
+
+  it('ignores a disabled worker', async () => {
+    const { worker, open, app, stable } = withWorker(false);
+    await open('/');
+    worker.unrecoverable.next({ type: 'UNRECOVERABLE_STATE', reason: 'missing file' });
+    TestBed.inject(AppUpdates).check();
+    await stable();
+    expect(worker.checkForUpdate).not.toHaveBeenCalled();
+    expect(app.textContent).not.toContain(heading);
+  });
+
+  it('waits for a ready version and a manual reload on Inicio', async () => {
+    const { worker, open, app, button, stable, reload } = withWorker();
+    await open('/registrar/peso');
+    const latestVersion = { hash: 'new' };
+    worker.versionUpdates.next({ type: 'VERSION_DETECTED', version: latestVersion });
+    expect(TestBed.inject(AppUpdates).available()).toBe(false);
+    worker.versionUpdates.next({
+      type: 'VERSION_READY',
+      currentVersion: { hash: 'old' },
+      latestVersion,
+    });
+    await stable();
+    expect(app.textContent).not.toContain(heading);
+    await open('/');
+    expect(app.querySelector('[aria-live="polite"] h2')?.textContent).toBe(heading);
+    expect(app.textContent).toMatch(/Falta tu segundo código.*Hay una versión nueva/s);
+    expect(reload).not.toHaveBeenCalled();
+    button('Actualizar').click();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('announces an unrecoverable version without moving focus or reloading', async () => {
+    const { worker, open, app, stable, reload } = withWorker();
+    await open('/');
+    const link = app.querySelector('a')!;
+    link.focus();
+    worker.unrecoverable.next({ type: 'UNRECOVERABLE_STATE', reason: 'missing file' });
+    await stable();
+    expect(app.textContent).toContain(heading);
+    expect(document.activeElement).toBe(link);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('silently handles failed checks on return to the foreground', async () => {
+    const { worker, open, app, stable } = withWorker();
+    await open('/');
+    worker.checkForUpdate.mockRejectedValue(new Error('offline'));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(worker.checkForUpdate).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await stable();
+    expect(worker.checkForUpdate).toHaveBeenCalledOnce();
+    expect(app.textContent).not.toContain(heading);
   });
 });
