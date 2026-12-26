@@ -43,7 +43,7 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 | Area | State |
 | :--- | :--- |
 | Repository structure, labels, milestones | ✅ Done |
-| CI | ✅ Frontend: lint, build and tests. Database: local Supabase tests. ⚠️ Jobs: structural only, their steps skip until `jobs/requirements.txt` exists |
+| CI | ✅ Frontend: lint, build, unit tests, and browser and accessibility tests in Chromium and WebKit with a simulated sign-in. Database: local Supabase tests. ⚠️ Jobs: structural only, their steps skip until `jobs/requirements.txt` exists |
 | Frontend base | 🧪 Angular app with the visual base, responsive navigation, sign-in screens, and the home, diary (week and month), injection, prescription, planned dates, treatment calendar, weight and tape measurement screens with example data. Installable, and opens without a connection. No charts, saved data or public release yet ([#6](../../issues/6)) |
 | Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | ✅ Delivery 1 schema applied to the real project (23 Dec 2026), tested in `supabase/` with synthetic data. No real data yet: the remaining security checks come first ([#3](../../issues/3), [#5](../../issues/5)) |
