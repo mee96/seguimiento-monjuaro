@@ -30,8 +30,13 @@ export interface OutboxStore {
    * sign-out is under way.
    */
   commit(writes: readonly OutboxWrite[]): Promise<boolean>;
-  setSigningOut(on: boolean): Promise<void>;
-  isSigningOut(): Promise<boolean>;
+  /**
+   * Sign-out marks, shared by every tab. Each sign-out adds its own token and removes only
+   * that one; adding and confirming entries are refused while any token is there.
+   */
+  addSigningOut(token: string): Promise<void>;
+  removeSigningOut(tokens: readonly string[]): Promise<void>;
+  signingOutTokens(): Promise<string[]>;
   close(): void;
 }
 
@@ -42,7 +47,7 @@ export type OutboxStoreFactory = (userId: string) => Promise<OutboxStore>;
 export interface MemoryOutboxData {
   readonly rows: Map<string, OutboxEntry>;
   seq: number;
-  signingOut?: boolean;
+  signingOut?: string[];
 }
 
 /** In-memory outbox for tests. Two stores opened on the same data behave like two tabs. */
@@ -59,7 +64,7 @@ export class MemoryOutboxStore implements OutboxStore {
   }
 
   async add(entry: NewOutboxEntry): Promise<OutboxEntry> {
-    if (this.data.signingOut) {
+    if (this.data.signingOut?.length) {
       throw new SyncError('signing-out');
     }
     this.data.seq += 1;
@@ -70,7 +75,7 @@ export class MemoryOutboxStore implements OutboxStore {
 
   async commit(writes: readonly OutboxWrite[]): Promise<boolean> {
     const rows = this.data.rows;
-    if (this.data.signingOut) {
+    if (this.data.signingOut?.length) {
       return false;
     }
     for (const w of writes) {
@@ -89,12 +94,17 @@ export class MemoryOutboxStore implements OutboxStore {
     return true;
   }
 
-  async setSigningOut(on: boolean): Promise<void> {
-    this.data.signingOut = on;
+  async addSigningOut(token: string): Promise<void> {
+    const tokens = this.data.signingOut ?? [];
+    this.data.signingOut = tokens.includes(token) ? tokens : [...tokens, token];
   }
 
-  async isSigningOut(): Promise<boolean> {
-    return this.data.signingOut === true;
+  async removeSigningOut(tokens: readonly string[]): Promise<void> {
+    this.data.signingOut = (this.data.signingOut ?? []).filter((t) => !tokens.includes(t));
+  }
+
+  async signingOutTokens(): Promise<string[]> {
+    return [...(this.data.signingOut ?? [])];
   }
 
   close(): void {

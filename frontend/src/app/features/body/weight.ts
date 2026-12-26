@@ -50,7 +50,7 @@ export function draft(zone: string, r?: Reading): Draft {
     notes: r?.notes ?? '',
   };
 }
-function parse(raw: string, min: number, max: number, places: number) {
+export function parse(raw: string, min: number, max: number, places: number) {
   const value = Number(raw.replace(',', '.'));
   return /^\d+(?:[.,]\d+)?$/.test(raw) &&
     (raw.split(/[.,]/)[1]?.length ?? 0) <= places &&
@@ -167,4 +167,9 @@ export function validate(d: Draft, rows: Reading[], zone: string, now: Date, id:
       };
   }
   return { errors, reading };
+}
+
+export function weightDifference(latest: Reading, base: Reading) {
+  const delta = Math.round(latest.weightKg * 100) - Math.round(base.weightKg * 100);
+  return (delta < 0 ? '−' : delta > 0 ? '+' : '') + kg(Math.abs(delta) / 100);
 }

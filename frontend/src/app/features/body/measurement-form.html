@@ -1,0 +1,92 @@
+<app-screen-header heading="Medidas" subtitle="Datos de ejemplo" texture="gradient" />
+<form class="content" novalidate (submit)="$event.preventDefault(); submit()">
+  <section class="card">
+    <div class="time">
+      <label
+        >Día de la medición<input
+          #date
+          type="date"
+          [value]="day()"
+          [max]="store.today()"
+          (input)="changeDay(date.value, date)"
+          [attr.aria-invalid]="showErrors() && !!errors().day"
+          [attr.aria-describedby]="showErrors() && errors().day ? 'day-error' : null"
+      /></label>
+      <button type="button" class="secondary" (click)="changeDay(store.today(), date)">Hoy</button>
+    </div>
+    @if (showErrors() && errors().day) {
+      <p id="day-error" role="alert">{{ errors().day }}</p>
+    }
+  </section>
+  <section class="card">
+    <label class="option"
+      ><input
+        type="checkbox"
+        role="switch"
+        #past
+        [checked]="historical()"
+        (change)="historical.set(past.checked)"
+        aria-describedby="hint"
+      />Dato histórico</label
+    >
+    <p id="hint">Para medidas anteriores al seguimiento. No se usan como línea base.</p>
+  </section>
+  <p class="full">Mide solo las zonas que quieras. Las que dejes vacías quedan sin registrar.</p>
+  @if (showErrors() && errors().empty) {
+    <p class="full" id="empty" role="alert" tabindex="-1">{{ errors().empty }}</p>
+  }
+  @for (z of cards(); track z.id) {
+    <section class="card" [class.full]="z.id === 'hip'">
+      <h2>{{ z.name }}</h2>
+      <p [id]="z.id + '-guide'">{{ z.guide }}</p>
+      @if (z.existing && !z.entry?.correction) {
+        <p>Ya registrada ese día: {{ cm(z.existing.valueCm) }}.</p>
+        <button
+          type="button"
+          class="secondary"
+          [id]="'correct-' + z.id"
+          [attr.aria-label]="'Corregir ' + z.name"
+          (click)="correct(z.existing)"
+        >
+          Corregir
+        </button>
+      }
+      @if (!z.existing || z.entry) {
+        <label
+          >cm<input
+            #field
+            [id]="z.id"
+            inputmode="decimal"
+            [attr.aria-label]="z.name + ' (cm)'"
+            [attr.aria-describedby]="z.id + '-guide' + (z.error ? ' ' + z.id + '-error' : '')"
+            [attr.aria-invalid]="!!z.error"
+            [value]="z.entry?.raw ?? ''"
+            (input)="write(z.id, field.value)"
+        /></label>
+        @if (z.error) {
+          <p role="alert" [id]="z.id + '-error'">{{ z.error }}</p>
+        }
+        @if (z.entry?.correction) {
+          <button
+            class="secondary"
+            type="button"
+            [attr.aria-label]="'No corregir ' + z.name"
+            (click)="undo(z.id)"
+          >
+            No corregir
+          </button>
+        }
+      }
+      @if (z.previous) {
+        <p>Anterior: {{ cm(z.previous.valueCm) }} el {{ label(z.previous.measuredOn) }}.</p>
+      }
+      @if (z.base) {
+        <p>Línea base: {{ cm(z.base.valueCm) }} el {{ label(z.base.measuredOn) }}.</p>
+      }
+    </section>
+  }
+  <button class="full" type="submit">
+    {{ correcting() ? 'Aplicar' : 'Añadir' }} a los datos de ejemplo
+  </button>
+</form>
+<app-leave-dialog />

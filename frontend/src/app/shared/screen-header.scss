@@ -13,7 +13,8 @@ header {
   align-items: flex-start;
   gap: var(--space-8);
 }
-svg {
+header > svg,
+.motion {
   position: absolute;
   inset: 0 0 0 auto;
   width: min(100%, 44rem);
@@ -41,5 +42,37 @@ h1:focus-visible {
   }
   h1 {
     font-size: min(2.5rem, 13vw);
+  }
+}
+.motion {
+  opacity: 0.32;
+  overflow: clip;
+  svg {
+    position: absolute;
+    inset: -2rem;
+    width: calc(100% + 4rem);
+    height: calc(100% + 4rem);
+    filter: blur(7px);
+    overflow: visible;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .motion svg {
+    will-change: transform;
+    animation: drift 11s ease-in-out infinite alternate;
+    --distance: 26px;
+  }
+  .motion svg:nth-child(2) {
+    animation-duration: 13s;
+    --distance: -18px;
+  }
+  .motion svg:nth-child(3) {
+    animation-duration: 16s;
+    --distance: 12px;
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(var(--distance));
   }
 }

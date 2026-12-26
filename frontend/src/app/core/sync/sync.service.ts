@@ -7,7 +7,7 @@ import { SUPABASE_CLIENT } from '../supabase/supabase-client';
 import { indexedDbOutboxFactory } from './indexeddb-outbox-store';
 import { OutboxStoreFactory } from './outbox-store';
 import { SupabaseTransport } from './supabase-transport';
-import { EnqueueOptions, GateResult, SyncEngine, SyncGate } from './sync-engine';
+import { EnqueueOptions, GateResult, SignOutHold, SyncEngine, SyncGate } from './sync-engine';
 import { SyncTransport } from './sync-transport';
 import {
   ConfirmedChange,
@@ -63,6 +63,40 @@ export const SYNC_SEND_LOCK = new InjectionToken<
   },
 });
 
+/**
+ * One Web Lock per sign-out under way, so a mark left by a tab that reloaded or closed in the
+ * middle is recognised and removed. Where the browser has no Web Locks, every mark counts until
+ * she cancels or signs out in that tab.
+ */
+export const SYNC_SIGN_OUT_HOLD = new InjectionToken<((userId: string) => SignOutHold) | null>(
+  'SYNC_SIGN_OUT_HOLD',
+  {
+    providedIn: 'root',
+    factory: () => {
+      const locks = globalThis.navigator?.locks;
+      if (!locks) {
+        return null;
+      }
+      return (userId) => {
+        const name = (token: string) => `monjuaro-sign-out-${userId}-${token}`;
+        return {
+          hold: (token) =>
+            new Promise<() => void>((granted) => {
+              void locks.request(
+                name(token),
+                () => new Promise<void>((release) => granted(() => release())),
+              );
+            }),
+          held: async (tokens) => {
+            const names = new Set(((await locks.query()).held ?? []).map((l) => l.name));
+            return tokens.filter((t) => names.has(name(t)));
+          },
+        };
+      };
+    },
+  },
+);
+
 function toGate(state: SessionState): GateResult | null {
   switch (state) {
     case 'ready':
@@ -90,6 +124,7 @@ export class SyncService implements OnDestroy {
   private readonly transport = inject(SYNC_TRANSPORT);
   private readonly now = inject(SYNC_NOW);
   private readonly sendLock = inject(SYNC_SEND_LOCK);
+  private readonly signOutHold = inject(SYNC_SIGN_OUT_HOLD);
   private readonly stateSignal = signal<SyncState>(EMPTY_SYNC_STATE);
   private readonly confirmedSubject = new Subject<ConfirmedChange>();
   private readonly entriesSubject = new Subject<SyncTable>();
@@ -271,6 +306,7 @@ export class SyncService implements OnDestroy {
       // now, which another sign-in (here or in another tab) may have replaced.
       currentUserId: () => (generation === this.generation ? readStoredUserId(this.store) : null),
       sendLock: lock ? (fn, wait) => lock(userId, fn, wait) : undefined,
+      signOutHold: this.signOutHold?.(userId),
     });
     if (generation !== this.generation) {
       // The session changed while the outbox was opening: this one is not used.

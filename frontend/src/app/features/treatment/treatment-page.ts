@@ -12,13 +12,31 @@ import { TreatmentStore } from './treatment-store';
   selector: 'app-treatment',
   imports: [ScreenHeader, Icon, MonthGrid, EntryCard],
   templateUrl: './treatment-page.html',
-  styleUrl: './treatment-page.scss',
+  styleUrls: ['./layout.scss', './treatment-page.scss'],
 })
 export class TreatmentPage {
   private readonly router = inject(Router);
   protected readonly store = inject(TreatmentStore);
   protected readonly notice = this.router.currentNavigation()?.extras.info;
   protected readonly today = this.store.today();
+  protected readonly current = computed(
+    () =>
+      this.store.forDay(this.today) ??
+      this.store.prescriptions().find((rx) => rx.startsOn > this.today),
+  );
+  protected readonly groups = computed(() => {
+    const others = this.store.prescriptions().filter((rx) => rx !== this.current());
+    return [
+      { title: 'Próximas pautas', items: others.filter((rx) => rx.startsOn > this.today) },
+      { title: 'Pautas anteriores', items: others.filter((rx) => rx.startsOn <= this.today) },
+    ];
+  });
+  protected prescription(mode: 'create' | 'replace' | 'edit', id?: string) {
+    void this.router.navigateByUrl('/tratamiento/pauta', { info: { mode, id } });
+  }
+  protected dates() {
+    void this.router.navigateByUrl('/tratamiento/fechas');
+  }
   protected readonly month = signal(monthStart(this.today));
   protected readonly selected = signal<string | undefined>(undefined);
   protected readonly label = label;

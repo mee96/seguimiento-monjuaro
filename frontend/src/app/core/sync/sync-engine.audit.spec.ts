@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { memoryOutboxFactory, OutboxStore } from './outbox-store';
 import { SupabaseTransport } from './supabase-transport';
-import { GateResult, LOCK_RETRY_MS, SyncEngine, SyncEngineDeps } from './sync-engine';
+import { GateResult, LOCK_RETRY_MS, SignOutHold, SyncEngine, SyncEngineDeps } from './sync-engine';
 import { SyncTransport } from './sync-transport';
 import { EMPTY_SYNC_STATE, SyncError } from './sync-types';
 import { FakeServer } from './testing/fake-server';
@@ -36,8 +36,13 @@ interface Options {
   ids?: string;
 }
 
+/** The tabs opened on one outbox share one set of Web Locks, as in one browser. */
+const holdsByOutbox = new WeakMap<object, ReturnType<typeof holdRegistry>>();
+
 async function setup(options: Options = {}) {
   const outbox = options.factory ?? memoryOutboxFactory();
+  const holds = holdsByOutbox.get(outbox) ?? holdRegistry();
+  holdsByOutbox.set(outbox, holds);
   const server = options.server ?? new FakeServer();
   let clock = 1_000_000;
   let ids = 0;
@@ -61,6 +66,7 @@ async function setup(options: Options = {}) {
       timers.push(ms);
       return () => undefined;
     },
+    signOutHold: holds,
     ...options.extra,
   });
   const later = async (ms = 600_000) => {
@@ -68,6 +74,19 @@ async function setup(options: Options = {}) {
     await engine.flush();
   };
   return { engine, server, outbox, gate, timers, later };
+}
+
+/** Web Locks for sign-out, shared by the tabs of one test. dropAll is a reload of every tab. */
+function holdRegistry(): SignOutHold & { dropAll(): void } {
+  const held = new Set<string>();
+  return {
+    hold: async (token) => {
+      held.add(token);
+      return () => held.delete(token);
+    },
+    held: async (tokens) => tokens.filter((t) => held.has(t)),
+    dropAll: () => held.clear(),
+  };
 }
 
 const day = (mood = 3) => ({ id: DAY, local_date: '2027-01-04', mood });
@@ -152,6 +171,7 @@ describe('SyncEngine, audit regressions', () => {
       readById: (t, id) => server.readById(t, id),
       list: (t, f) => server.list(t, f),
       readByKey: (t, k) => server.readByKey(t, k),
+      readInsertedRow: (t, id) => server.readInsertedRow(t, id),
       save: (t, id, b, op, c) => server.save(t, id, b, op, c),
       remove: (t, id, b, op) => server.remove(t, id, b, op),
       insert: async (t, row) => {
@@ -196,6 +216,7 @@ describe('SyncEngine, audit regressions', () => {
       readById: (t, id) => server.readById(t, id),
       list: (t, f) => server.list(t, f),
       readByKey: (t, k) => server.readByKey(t, k),
+      readInsertedRow: (t, id) => server.readInsertedRow(t, id),
       save: (t, id, b, op, c) => server.save(t, id, b, op, c),
       remove: (t, id, b, op) => server.remove(t, id, b, op),
       insert: async () => {
@@ -273,7 +294,7 @@ describe('SyncEngine, audit regressions', () => {
     await expect(engine.enqueueInsert('diary_day', { ...day(), id: ROW })).rejects.toThrow(
       new SyncError('signing-out'),
     );
-    engine.cancelSignOut();
+    await engine.cancelSignOut();
     await engine.flush();
     expect(engine.state().complete).toBe(true);
   });
@@ -286,8 +307,9 @@ describe('SyncEngine, audit regressions', () => {
         userId: inner.userId,
         list: () => inner.list(),
         commit: (w) => inner.commit(w),
-        setSigningOut: (on) => inner.setSigningOut(on),
-        isSigningOut: () => inner.isSigningOut(),
+        addSigningOut: (t) => inner.addSigningOut(t),
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
         close: () => inner.close(),
         // The entry is in the transaction; the disk is slow to confirm it.
         add: async (e) => {
@@ -437,6 +459,130 @@ describe('SyncEngine, audit regressions', () => {
     expect(server.rows('body_reading').has(ROW)).toBe(true);
   });
 
+  it('S-14: a sign-out left by a tab that reloaded does not block the next one', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const old = await setup({ factory, extra: { signOutHold: holds } });
+    await old.engine.beginSignOut();
+    holds.dropAll(); // the tab reloads: its lock goes, its mark stays on the device
+    const fresh = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    await fresh.engine.enqueueInsert('diary_day', day());
+    await fresh.engine.flush();
+    expect(fresh.server.rows('diary_day').has(DAY)).toBe(true);
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+  });
+
+  it('S-14: a finished sign-out does not block the same user when she signs in again', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const before = await setup({ factory, extra: { signOutHold: holds } });
+    await before.engine.beginSignOut();
+    before.engine.close();
+    const after = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    await after.engine.enqueueInsert('diary_day', day());
+    expect(after.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: cancelling one of two sign-outs keeps the other in force', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const tabA = await setup({ factory, extra: { signOutHold: holds } });
+    const tabB = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    const tabC = await setup({ factory, ids: 'c', extra: { signOutHold: holds } });
+    await tabA.engine.beginSignOut();
+    await tabB.engine.beginSignOut();
+    await tabA.engine.cancelSignOut();
+    await expect(tabC.engine.enqueueInsert('diary_day', day())).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    await tabB.engine.cancelSignOut();
+    await tabC.engine.enqueueInsert('diary_day', day());
+    expect(tabC.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: two sign-outs started at once in one tab leave no mark behind after cancel', async () => {
+    const factory = memoryOutboxFactory();
+    const tab = await setup({ factory });
+    const other = await setup({ factory, ids: 'b' });
+    await Promise.all([tab.engine.beginSignOut(), tab.engine.beginSignOut()]);
+    expect(factory.data.get(USER)?.signingOut).toHaveLength(1);
+    await tab.engine.cancelSignOut();
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+    await other.engine.enqueueInsert('diary_day', day());
+    expect(other.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: a mark that could not be stored fails the sign-out, and a new one stores it', async () => {
+    const factory = memoryOutboxFactory();
+    let failOnce = true;
+    const tab = await setup({
+      factory,
+      store: (inner) => ({
+        userId: inner.userId,
+        list: () => inner.list(),
+        add: (e) => inner.add(e),
+        commit: (w) => inner.commit(w),
+        addSigningOut: (t) => {
+          if (failOnce) {
+            failOnce = false;
+            return Promise.reject(new Error('disk full'));
+          }
+          return inner.addSigningOut(t);
+        },
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
+        close: () => inner.close(),
+      }),
+    });
+    const other = await setup({ factory, ids: 'b' });
+    await expect(tab.engine.beginSignOut()).rejects.toThrow('disk full');
+    expect(tab.engine.state().paused).toEqual([]);
+    await tab.engine.beginSignOut();
+    await expect(other.engine.enqueueInsert('diary_day', day())).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+  });
+
+  it('S-14: a tab closed while its sign-out starts leaves no mark or lock behind', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const granted = deferred<void>();
+    const asked = deferred<void>();
+    const tab = await setup({
+      factory,
+      extra: {
+        signOutHold: {
+          hold: async (t) => {
+            asked.resolve();
+            await granted.promise;
+            return holds.hold(t);
+          },
+          held: (t) => holds.held(t),
+        },
+      },
+    });
+    const starting = tab.engine.beginSignOut();
+    await asked.promise; // the lock is being taken
+    tab.engine.close();
+    granted.resolve();
+    await expect(starting).rejects.toThrow(new SyncError('closed'));
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+    expect(await holds.held(['op-1', 'op-2', 'op-3'])).toEqual([]);
+  });
+
+  it('S-14: without Web Locks a sign-out stops only its tab and never blocks the next one', async () => {
+    const factory = memoryOutboxFactory();
+    factory.data.set(USER, { rows: new Map(), seq: 0, signingOut: ['legacy'] });
+    const before = await setup({ factory, extra: { signOutHold: undefined } });
+    await before.engine.beginSignOut();
+    expect(factory.data.get(USER)?.signingOut).toEqual(['legacy']);
+    before.engine.close();
+    const after = await setup({ factory, ids: 'b', extra: { signOutHold: undefined } });
+    await after.engine.enqueueInsert('diary_day', day());
+    expect(after.engine.state().pending).toBe(1);
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+  });
+
   it('S-14: another tab sends nothing while one is signing out', async () => {
     const factory = memoryOutboxFactory();
     const tabA = await setup({ factory, gate: async () => 'needs-totp' });
@@ -473,6 +619,21 @@ describe('SyncEngine, audit regressions', () => {
     expect(second.engine.state().paused).toEqual(['needs-sign-in']);
   });
 
+  it('S-06: a manual retry does not allow a second refresh within the window', async () => {
+    const { engine, server, gate } = await setup();
+    server.failNext('insert', { httpStatus: 401 });
+    server.failNext('insert', { httpStatus: 400, code: '22023' }); // after the refresh: permanent
+    const opId = await engine.enqueueInsert('diary_day', day());
+    await engine.flush();
+    expect(gate.refreshes).toBe(1);
+    expect(engine.state().failed).toBe(1);
+    server.failNext('insert', { httpStatus: 401 });
+    await engine.retryFailed(opId);
+    await engine.flush();
+    expect(gate.refreshes).toBe(1);
+    expect(engine.state().paused).toEqual(['needs-sign-in']);
+  });
+
   it('S-08: a manual retry gets a fresh set of tries for a missing day', async () => {
     const { engine, later } = await setup();
     const opId = await engine.enqueueInsert('diary_section', {
@@ -496,8 +657,9 @@ describe('SyncEngine, audit regressions', () => {
         list: () => inner.list(),
         add: (e) => inner.add(e),
         commit: async () => false, // another tab began signing out after the check
-        setSigningOut: (on) => inner.setSigningOut(on),
-        isSigningOut: () => inner.isSigningOut(),
+        addSigningOut: (t) => inner.addSigningOut(t),
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
         close: () => inner.close(),
       }),
     });
@@ -506,6 +668,41 @@ describe('SyncEngine, audit regressions', () => {
     expect(server.calls.filter((c) => c.call === 'insert')).toHaveLength(1);
     expect(timers).toContain(LOCK_RETRY_MS);
     expect(engine.state().pending).toBe(1);
+  });
+
+  it('S-02: an edited row with this id is confirmed only if the row as inserted holds the insert', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', { ...day(), mood: 1 }); // inserted by someone else
+    server.touch('diary_day', DAY, { mood: 2 });
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.conflicts()).toEqual([expect.objectContaining({ rowId: DAY, type: 'changed' })]);
+
+    const ok = await setup();
+    ok.server.seed('diary_day', day(4)); // this insert, edited afterwards
+    ok.server.touch('diary_day', DAY, { mood: 2 });
+    await ok.engine.enqueueInsert('diary_day', day(4));
+    await ok.engine.flush();
+    expect(ok.engine.state().complete).toBe(true);
+  });
+
+  it('S-02: a row at a later version whose data never changed is compared as it is', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', { ...day(), mood: 1, version: 3 }); // bumps only, no history
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.state().conflicts).toBe(1);
+  });
+
+  it('S-02: a failed history read is retried, never taken as a match', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', day(4));
+    server.touch('diary_day', DAY, { mood: 2 });
+    server.failNext('readInsertedRow', { httpStatus: 503, code: 'unavailable' });
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.state()).toMatchObject({ complete: false, conflicts: 0 });
+    expect(server.calls.filter((c) => c.call === 'readInsertedRow')).toHaveLength(1);
   });
 });
 
@@ -524,14 +721,19 @@ describe('SupabaseTransport, audit regressions', () => {
     const filters: string[] = [];
     const headers: string[] = [];
     const ranges: string[] = [];
+    const orders: string[] = [];
+    const limits: number[] = [];
     let requests = 0;
     const builder = {
       select: () => builder,
       insert: () => builder,
       eq: (column: string, value: unknown) => (filters.push(`${column}=${String(value)}`), builder),
       is: (column: string) => (filters.push(`${column} is null`), builder),
-      limit: () => builder,
-      order: () => builder,
+      limit: (n: number) => (limits.push(n), builder),
+      order: (column: string, o?: { ascending?: boolean }) => (
+        orders.push(`${column} ${o?.ascending === false ? 'desc' : 'asc'}`),
+        builder
+      ),
       range: (from: number, to: number) => (ranges.push(`${from}-${to}`), builder),
       setHeader: (name: string, value: string) => (headers.push(`${name}: ${value}`), builder),
       abortSignal: () => {
@@ -554,6 +756,8 @@ describe('SupabaseTransport, audit regressions', () => {
       filters,
       headers,
       ranges,
+      orders,
+      limits,
       requests: () => requests,
       load: async () => fake as unknown as SupabaseClient,
     };
@@ -602,6 +806,46 @@ describe('SupabaseTransport, audit regressions', () => {
       .insert('diary_day', day());
     expect(result).toEqual({ ok: false, error: { httpStatus: 401, code: 'wrong-user' } });
     expect(other.requests()).toBe(0);
+  });
+
+  it('S-02: asks the server for the oldest history entry only, so no page can leave it out', async () => {
+    const inserted = { ...day(4), version: 1 };
+    const history = client({
+      data: [{ table_name: 'diary_day', old_version: 1, old_row: inserted }],
+      error: null,
+      status: 200,
+    });
+    const transport = new SupabaseTransport(history.load);
+    expect(await transport.readInsertedRow('diary_day', DAY)).toEqual({
+      ok: true,
+      value: inserted,
+    });
+    expect(history.filters).toEqual([`record_id=${DAY}`, 'table_name=diary_day']);
+    expect(history.orders).toEqual(['old_version asc', 'changed_at asc']);
+    expect(history.limits).toEqual([1]);
+  });
+
+  it('S-02: a history answer that is not exactly one well-formed entry is not trusted', async () => {
+    const valid = { table_name: 'diary_day', old_version: 1, old_row: day(4) };
+    for (const data of [
+      [null, valid],
+      [valid, valid],
+      [{ ...valid, old_version: '1' }],
+      [{ ...valid, table_name: 'body_reading' }],
+      [{ ...valid, old_row: null }],
+      { ...valid },
+    ]) {
+      const { load } = client({ data, error: null, status: 200 });
+      expect(await new SupabaseTransport(load).readInsertedRow('diary_day', DAY)).toEqual({
+        ok: false,
+        error: { httpStatus: 200, code: 'malformed-response' },
+      });
+    }
+    const empty = client({ data: [], error: null, status: 200 });
+    expect(await new SupabaseTransport(empty.load).readInsertedRow('diary_day', DAY)).toEqual({
+      ok: true,
+      value: null,
+    });
   });
 
   it('S-15: reads every page, so a match past the first thousand rows is found', async () => {

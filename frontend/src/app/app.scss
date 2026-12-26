@@ -139,7 +139,16 @@ main {
   }
 }
 @media (min-width: 1024px) {
-  main:has(> app-body, > app-weigh-in) {
+  main:has(
+    > app-body,
+    > app-weigh-in,
+    > app-measurement-form,
+    > app-register,
+    > app-treatment,
+    > app-injection,
+    > app-prescription,
+    > app-planned-dates
+  ) {
     max-width: 72rem;
   }
   :host {

@@ -1,10 +1,13 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit examples at `/registrar/peso`. Changes live in memory until reload. The app shell provides bottom navigation
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct example measurements for one or more zones on a local calendar day. Changes live in memory until reload. The app shell provides bottom navigation
 on phones and tablets and a side rail from 1024 px. Diary and treatment examples stay in memory and reset on reload.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
-  injection form and Tratamiento calendar and history. The form keeps the
+  injection form, Tratamiento calendar and history. At `/tratamiento/pauta` you
+  can create, correct or replace example prescriptions. At `/tratamiento/fechas`
+  you can review dates before adding them, add individual dates, cancel or
+  restore them. The injection form keeps the
   actual instant and its IANA time zone separate from the planned calendar
   date. Adding or editing an example never moves a planned date.
 - `src/app/shared/month-grid.ts` renders selectable days with caller-provided
@@ -12,12 +15,14 @@ on phones and tablets and a side rail from 1024 px. Diary and treatment examples
 
 - `/acceso` (lazy password, TOTP verification and two-device setup) and
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
-  `/registrar/inyeccion`, `/registrar/peso`, `/cuerpo` and `/tratamiento`. Unknown paths resolve through the guarded home route.
+  `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
+  its child screens. Unknown paths resolve through the guarded home route.
+- The lazy home screen in `src/app/features/home/` summarises recorded injections, open planned dates, diary sections, weight and tape measurements from the shared in-memory examples. Only its header moves, respecting reduced motion.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.
 
-PWA support is planned in #6.
+The manifest and icons support installation. Only the production build includes a service worker. It caches the HTML, JavaScript, CSS, fonts, manifest, favicon and icons so the app can open offline. It never caches Supabase responses or user data. Inicio offers a manual reload when an update is ready or the cached version cannot be recovered.
 
 - `src/styles.scss` defines the C2 colour, spacing, radius and shadow tokens,
   typography, card variants and native button styles. Bricolage Grotesque is

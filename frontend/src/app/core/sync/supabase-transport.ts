@@ -246,6 +246,46 @@ export class SupabaseTransport implements SyncTransport {
     }
   }
 
+  async readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>> {
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
+    }
+    // Only the id and the table name go in the URL. The server orders and returns one entry,
+    // the oldest, so no page limit can leave it out.
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client
+        .from('change_log_view')
+        .select('table_name, old_version, old_row')
+        .eq('record_id', id)
+        .eq('table_name', table)
+        .order('old_version', { ascending: true })
+        .order('changed_at', { ascending: true })
+        .limit(1),
+    ).abortSignal(this.signal());
+    if (error) {
+      return { ok: false, error: toError(error, status) };
+    }
+    // At most one entry, and exactly the shape asked for; anything else is not trusted.
+    if (!Array.isArray(data) || data.length > 1) {
+      return MALFORMED;
+    }
+    if (data.length === 0) {
+      return { ok: true, value: null };
+    }
+    const [first] = data as unknown[];
+    if (
+      !isObject(first) ||
+      first['table_name'] !== table ||
+      typeof first['old_version'] !== 'number' ||
+      !isObject(first['old_row'])
+    ) {
+      return MALFORMED;
+    }
+    return { ok: true, value: first['old_row'] };
+  }
+
   list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
     return this.readAll(table, filter);
   }

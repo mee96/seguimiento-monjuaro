@@ -12,11 +12,33 @@ export const destinations = [
 
 export const routes: Routes = [
   {
+    path: 'registrar/medidas',
+    title: 'Medidas',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/body/measurement-form').then((m) => m.MeasurementForm),
+  },
+  {
     path: 'registrar/peso',
     title: 'Peso',
     canActivate: [requireReady],
     canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
     loadComponent: () => import('./features/body/weigh-in').then((m) => m.WeighIn),
+  },
+  {
+    path: 'tratamiento/fechas',
+    title: 'Fechas previstas',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () => import('./features/treatment/planned-dates').then((m) => m.PlannedDates),
+  },
+  {
+    path: 'tratamiento/pauta',
+    title: 'Pauta',
+    canActivate: [requireReady],
+    canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
+    loadComponent: () =>
+      import('./features/treatment/prescription').then((m) => m.PrescriptionForm),
   },
   {
     path: 'registrar/inyeccion',
@@ -32,7 +54,7 @@ export const routes: Routes = [
     loadComponent: () => {
       switch (path) {
         case '':
-          return import('./features/home').then((m) => m.Home);
+          return import('./features/home/home').then((m) => m.Home);
         case 'diario':
           return import('./features/diary/diary-page').then((m) => m.DiaryPage);
         case 'registrar':

@@ -30,6 +30,7 @@ import { ScreenHeader } from '../../shared/screen-header';
         }
       }
     </div>`,
+  styleUrl: './layout.scss',
   styles: `
     :host {
       display: block;
@@ -38,10 +39,6 @@ import { ScreenHeader } from '../../shared/screen-header';
       min-height: 100%;
       border-radius: 0 0 var(--radius-section) var(--radius-section);
       --wave-opacity: 0.34;
-    }
-    .content {
-      max-width: 44rem;
-      margin: auto;
     }
     a,
     p {
@@ -125,6 +122,11 @@ export class Register {
       url: '/registrar/peso',
       line: 'Peso de la báscula y, si la tienes, bioimpedancia.',
     },
-    { name: 'Medidas', icon: 'ruler' },
+    {
+      name: 'Medidas',
+      icon: 'ruler',
+      url: '/registrar/medidas',
+      line: 'Una zona o varias, en centímetros.',
+    },
   ];
 }

@@ -1,3 +1,7 @@
+import { SwUpdate, VersionEvent, UnrecoverableStateEvent } from '@angular/service-worker';
+import { Subject } from 'rxjs';
+import { AppUpdates } from './app-updates';
+import { MeasurementStore } from './features/body/measurement-store';
 import { AuthFailure, AuthFailureKind } from './core/auth/auth-failure';
 import { NOW_SECONDS, SessionService } from './core/auth/session.service';
 import { fakeSupabase, FakeAuthState } from './core/auth/testing/fake-supabase';
@@ -199,17 +203,21 @@ describe('Route protection', () => {
     'needs-totp': needs,
     'totp-expired': expired,
   })) {
-    it.each([...pages, ['/unknown'], ['/registrar/inyeccion']])(
-      'protects %s while ' + name,
-      async (url) => {
-        const { router, open, app } = setup(state);
-        await open(url);
-        expect(router.url).toBe('/acceso');
-        expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
-      },
-    );
+    it.each([
+      ...pages,
+      ['/tratamiento/pauta'],
+      ['/tratamiento/fechas'],
+      ['/registrar/medidas'],
+      ['/unknown'],
+      ['/registrar/inyeccion'],
+    ])('protects %s while ' + name, async (url) => {
+      const { router, open, app } = setup(state);
+      await open(url);
+      expect(router.url).toBe('/acceso');
+      expect(app.querySelector('nav,app-diary-page,app-placeholder,app-home')).toBeNull();
+    });
   }
-  it.each([...pages, ['/registrar/inyeccion']])(
+  it.each([...pages, ['/registrar/inyeccion'], ['/tratamiento/pauta'], ['/tratamiento/fechas']])(
     'waits before mounting %s while loading',
     async (url) => {
       const { router, app, fixture, finishLoading, session } = setup({}, true);
@@ -368,6 +376,18 @@ describe('Access', () => {
 });
 
 describe('Inicio', () => {
+  it('opens the injection form without selecting a day or a planned date', async () => {
+    const { open, app, stable, router } = setup(ready);
+    await open('/');
+    app.querySelector<HTMLAnchorElement>('app-home a[href="/registrar/inyeccion"]')!.click();
+    await stable();
+    expect(router.url).toBe('/registrar/inyeccion');
+    expect(app.querySelectorAll('app-moment .days [aria-pressed="false"]').length).toBeGreaterThan(
+      0,
+    );
+    expect(app.querySelector('app-moment .days [aria-pressed="true"]')).toBeNull();
+    expect(app.querySelector<HTMLSelectElement>('#plan')?.value).toBe('unset');
+  });
   it.each(['one', 'two', 'unavailable'])(
     'offers setup only for one verified factor (%s)',
     async (mode) => {
@@ -412,6 +432,7 @@ describe('Treatment navigation', () => {
       '/diario',
       '/tratamiento',
       '/registrar/peso',
+      '/registrar/medidas',
     ]);
     app.querySelector<HTMLAnchorElement>('a[href="/registrar/inyeccion"]')!.click();
     await stable();
@@ -469,5 +490,193 @@ describe('Treatment navigation', () => {
     await stable();
     expect(app.querySelectorAll('.history app-entry-card')).toHaveLength(4);
     expect(app.querySelector('.history app-entry-card')?.textContent).toContain('1,25 mg');
+  });
+});
+
+describe('Measurement navigation', () => {
+  const route = '/registrar/medidas';
+  const date = 'input[type=date]';
+  const add = 'Añadir a los datos de ejemplo';
+  const apply = 'Aplicar a los datos de ejemplo';
+  it('shows a new measurement on returning home without reloading', async () => {
+    const { open, app, button, input, stable } = setup(ready);
+    await open('/');
+    expect(app.textContent).not.toContain('32,7 cm');
+    app.querySelector<HTMLAnchorElement>('a[href="/registrar/medidas"]')!.click();
+    await stable();
+    button('Hoy').click();
+    input('#neck', '32,7');
+    button(add).click();
+    await stable();
+    app.querySelector<HTMLAnchorElement>('nav a[href="/"]')!.click();
+    await stable();
+    expect(app.querySelector('app-home')?.textContent).toContain('32,7 cm');
+  });
+  it('starts blank, announces errors and focuses the first one', async () => {
+    const { open, app, stable, button, input } = setup(ready);
+    await open(route);
+    expect(app.querySelector('nav .active')?.getAttribute('href')).toBe('/registrar');
+    expect(app.querySelectorAll('[inputmode=decimal]')).toHaveLength(9);
+    expect(app.querySelector('input:checked')).toBeNull();
+    button(add).click();
+    await stable();
+    expect(document.activeElement).toBe(app.querySelector(date));
+    expect(app.textContent).toContain('Escribe al menos una medida.');
+    button('Hoy').click();
+    input('#neck', '10.00');
+    button(add).click();
+    await stable();
+    expect(document.activeElement?.id).toBe('neck');
+    expect(app.querySelector<HTMLInputElement>('#neck')?.value).toBe('10.00');
+    input('#neck', '10,0');
+    button(add).click();
+    await stable();
+    expect(app.textContent).toContain('Añadido a los datos de ejemplo.');
+    expect(app.textContent).toContain('10,0 cm');
+  });
+  it('requires explicit correction when a day conflicts and keeps the original identity and flag', async () => {
+    const { open, app, stable, button, input, router } = setup(ready);
+    await open(route);
+    const store = TestBed.inject(MeasurementStore);
+    const chest = store.rows().find((r) => r.zoneId === 'chest')!;
+    const field = input('#chest', '91,5');
+    input(date, chest.measuredOn);
+    expect(app.textContent).toContain('Ya hay una medida de esta zona ese día.');
+    button(add).click();
+    await stable();
+    expect(store.rows()).toHaveLength(7);
+    expect(document.activeElement).toBe(field);
+    app.querySelector<HTMLButtonElement>('#correct-chest')!.click();
+    await stable();
+    expect(field.value).toBe('91,5');
+    button(apply).click();
+    await stable();
+    expect(router.url).toBe('/cuerpo');
+    expect(store.rows()).toHaveLength(7);
+    expect(store.rows().find((r) => r.id === chest.id)).toEqual({ ...chest, valueCm: 91.5 });
+    expect(app.textContent).toContain('Cambios aplicados a los datos de ejemplo.');
+  });
+  it('opens the chosen history entry without URL data, rejects an empty correction and allows undo', async () => {
+    const { open, app, stable, button, input, router } = setup(ready);
+    await open('/cuerpo');
+    const history = app.querySelector('details:has([aria-label="Historial de Cintura"])')!;
+    history.querySelector('summary')!.click();
+    history.querySelector('button')!.click();
+    await stable();
+    expect(router.url).toBe(route);
+    expect(document.title).toBe('Medidas');
+    expect(app.querySelector<HTMLInputElement>('#waist')?.value).toBe('79,5');
+    input('#waist', '');
+    button(apply).click();
+    await stable();
+    expect(app.textContent).toContain('Escribe una medida entre 10 y 200 cm');
+    button('No corregir').click();
+    await stable();
+    expect(app.querySelector('#waist')).toBeNull();
+    expect(app.textContent).toContain('Ya registrada ese día: 79,5 cm.');
+  });
+  it('cancels a day change or discards only open corrections', async () => {
+    const { open, app, input, button, stable } = setup(ready);
+    await open(route);
+    const store = TestBed.inject(MeasurementStore);
+    const day = store.rows().find((r) => r.zoneId === 'hip')!.measuredOn;
+    const dialog = app.querySelector('dialog')!;
+    dialog.showModal = () => (dialog.open = true);
+    dialog.close = () => (dialog.open = false);
+    const field = input(date, day);
+    app.querySelector<HTMLButtonElement>('#correct-hip')!.click();
+    await stable();
+    input('#hip', '101');
+    const neck = input('#neck', '30');
+    button('Hoy').click();
+    await stable();
+    expect(dialog.open).toBe(true);
+    button('Seguir editando').click();
+    await stable();
+    expect(field.value).toBe(day);
+    expect(app.querySelector<HTMLInputElement>('#hip')?.value).toBe('101');
+    button('Hoy').click();
+    await stable();
+    button('Cambiar de día').click();
+    await stable();
+    expect(field.value).toBe(store.today());
+    expect(app.querySelector<HTMLInputElement>('#hip')?.value).toBe('');
+    expect(neck.value).toBe('30');
+  });
+});
+
+describe('App updates', () => {
+  function withWorker(isEnabled = true) {
+    const worker = {
+      isEnabled,
+      versionUpdates: new Subject<VersionEvent>(),
+      unrecoverable: new Subject<UnrecoverableStateEvent>(),
+      checkForUpdate: vi.fn<SwUpdate['checkForUpdate']>().mockResolvedValue(false),
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: SwUpdate, useValue: worker }] });
+    const page = setup({ ...ready, factors: one });
+    const reload = vi
+      .spyOn(TestBed.inject(AppUpdates), 'reload')
+      .mockImplementation(() => undefined);
+    return { ...page, worker, reload };
+  }
+
+  const heading = 'Hay una versión nueva';
+
+  it('ignores a disabled worker', async () => {
+    const { worker, open, app, stable } = withWorker(false);
+    await open('/');
+    worker.unrecoverable.next({ type: 'UNRECOVERABLE_STATE', reason: 'missing file' });
+    TestBed.inject(AppUpdates).check();
+    await stable();
+    expect(worker.checkForUpdate).not.toHaveBeenCalled();
+    expect(app.textContent).not.toContain(heading);
+  });
+
+  it('waits for a ready version and a manual reload on Inicio', async () => {
+    const { worker, open, app, button, stable, reload } = withWorker();
+    await open('/registrar/peso');
+    const latestVersion = { hash: 'new' };
+    worker.versionUpdates.next({ type: 'VERSION_DETECTED', version: latestVersion });
+    expect(TestBed.inject(AppUpdates).available()).toBe(false);
+    worker.versionUpdates.next({
+      type: 'VERSION_READY',
+      currentVersion: { hash: 'old' },
+      latestVersion,
+    });
+    await stable();
+    expect(app.textContent).not.toContain(heading);
+    await open('/');
+    expect(app.querySelector('[aria-live="polite"] h2')?.textContent).toBe(heading);
+    expect(app.textContent).toMatch(/Falta tu segundo código.*Hay una versión nueva/s);
+    expect(reload).not.toHaveBeenCalled();
+    button('Actualizar').click();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('announces an unrecoverable version without moving focus or reloading', async () => {
+    const { worker, open, app, stable, reload } = withWorker();
+    await open('/');
+    const link = app.querySelector('a')!;
+    link.focus();
+    worker.unrecoverable.next({ type: 'UNRECOVERABLE_STATE', reason: 'missing file' });
+    await stable();
+    expect(app.textContent).toContain(heading);
+    expect(document.activeElement).toBe(link);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('silently handles failed checks on return to the foreground', async () => {
+    const { worker, open, app, stable } = withWorker();
+    await open('/');
+    worker.checkForUpdate.mockRejectedValue(new Error('offline'));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(worker.checkForUpdate).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await stable();
+    expect(worker.checkForUpdate).toHaveBeenCalledOnce();
+    expect(app.textContent).not.toContain(heading);
   });
 });

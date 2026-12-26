@@ -22,7 +22,7 @@ it('formats fractional doses on both screens and announces edits', () => {
     ],
   });
   const store = TestBed.inject(TreatmentStore);
-  store.prescription.doseMg = 0.5;
+  store.prescriptions()[0].doseMg = 0.5;
   const record = {
     ...store.records()[0],
     id: 'fraction',

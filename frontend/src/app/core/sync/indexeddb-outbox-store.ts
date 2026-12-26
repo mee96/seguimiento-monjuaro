@@ -6,6 +6,19 @@ const META = 'meta';
 const SEQ_KEY = 'seq';
 const SIGNING_OUT_KEY = 'signingOut';
 
+/**
+ * The sign-out marks as stored. The first version kept a plain true, which has no holder: it
+ * is read as a mark of its own, so the engine finds it held by nobody and removes it.
+ */
+const LEGACY_SIGN_OUT = 'legacy';
+
+function signOutTokens(value: unknown): string[] {
+  if (value === true) {
+    return [LEGACY_SIGN_OUT];
+  }
+  return Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : [];
+}
+
 /** One database per user (7.1). The name only prevents app mistakes: it is not a security boundary (7.5). */
 export function outboxDatabaseName(userId: string): string {
   return `monjuaro-outbox-${userId}`;
@@ -72,7 +85,7 @@ class IndexedDbOutboxStore implements OutboxStore {
     };
     const flag = meta.get(SIGNING_OUT_KEY);
     flag.onsuccess = () => {
-      if (flag.result === true) {
+      if (signOutTokens(flag.result).length > 0) {
         refused = true;
         tx.abort();
         return;
@@ -121,7 +134,7 @@ class IndexedDbOutboxStore implements OutboxStore {
     };
     const flag = tx.objectStore(META).get(SIGNING_OUT_KEY);
     flag.onsuccess = () => {
-      if (flag.result === true && !stale) {
+      if (signOutTokens(flag.result).length > 0 && !stale) {
         stale = true;
         tx.abort();
       }
@@ -148,15 +161,30 @@ class IndexedDbOutboxStore implements OutboxStore {
     return done(tx);
   }
 
-  async setSigningOut(on: boolean): Promise<void> {
-    const tx = this.db.transaction(META, 'readwrite', { durability: 'strict' });
-    tx.objectStore(META).put(on, SIGNING_OUT_KEY);
-    await done(tx);
+  addSigningOut(token: string): Promise<void> {
+    return this.updateSigningOut((tokens) =>
+      tokens.includes(token) ? tokens : [...tokens, token],
+    );
   }
 
-  async isSigningOut(): Promise<boolean> {
+  removeSigningOut(tokens: readonly string[]): Promise<void> {
+    return this.updateSigningOut((current) => current.filter((t) => !tokens.includes(t)));
+  }
+
+  async signingOutTokens(): Promise<string[]> {
     const tx = this.db.transaction(META, 'readonly');
-    return (await request(tx.objectStore(META).get(SIGNING_OUT_KEY))) === true;
+    return signOutTokens(await request(tx.objectStore(META).get(SIGNING_OUT_KEY)));
+  }
+
+  /** Reads and writes the marks in one transaction, so two tabs never lose each other's. */
+  private async updateSigningOut(change: (tokens: string[]) => string[]): Promise<void> {
+    const tx = this.db.transaction(META, 'readwrite', { durability: 'strict' });
+    const meta = tx.objectStore(META);
+    const read = meta.get(SIGNING_OUT_KEY);
+    read.onsuccess = () => {
+      meta.put(change(signOutTokens(read.result)), SIGNING_OUT_KEY);
+    };
+    await done(tx);
   }
 
   close(): void {
