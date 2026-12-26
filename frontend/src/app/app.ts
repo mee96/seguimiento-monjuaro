@@ -1,3 +1,4 @@
+import { AppUpdates } from './app-updates';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { SessionService } from './core/auth/session.service';
 import {
@@ -34,6 +35,7 @@ export class App {
   );
 
   private readonly router = inject(Router);
+  private readonly updates = inject(AppUpdates);
   private readonly session = inject(SessionService);
   private readonly state = toSignal(this.session.state$, { requireSync: true });
   protected readonly path = computed(
@@ -46,7 +48,10 @@ export class App {
   );
 
   protected onVisibilityChange() {
-    if (document.visibilityState === 'visible') void this.session.refresh();
+    if (document.visibilityState === 'visible') {
+      void this.session.refresh();
+      this.updates.check();
+    }
   }
 
   constructor() {

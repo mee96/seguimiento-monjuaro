@@ -50,6 +50,15 @@
       <a routerLink="/acceso">Dar de alta el segundo código</a>
     </section>
   }
+  <div class="full" aria-live="polite" aria-atomic="true" [class.sr]="!updates.available()">
+    @if (updates.available()) {
+      <section class="card">
+        <h2>Hay una versión nueva</h2>
+        <p>Al actualizar, la app se vuelve a abrir. En el ordenador tendrás que entrar otra vez.</p>
+        <button type="button" (click)="updates.reload()">Actualizar</button>
+      </section>
+    }
+  </div>
   <section class="card">
     <h2>Diario de hoy</h2>
     <div class="progress">
