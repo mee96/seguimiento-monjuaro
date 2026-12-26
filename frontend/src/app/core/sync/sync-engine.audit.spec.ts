@@ -152,6 +152,7 @@ describe('SyncEngine, audit regressions', () => {
       readById: (t, id) => server.readById(t, id),
       list: (t, f) => server.list(t, f),
       readByKey: (t, k) => server.readByKey(t, k),
+      readInsertedRow: (t, id) => server.readInsertedRow(t, id),
       save: (t, id, b, op, c) => server.save(t, id, b, op, c),
       remove: (t, id, b, op) => server.remove(t, id, b, op),
       insert: async (t, row) => {
@@ -196,6 +197,7 @@ describe('SyncEngine, audit regressions', () => {
       readById: (t, id) => server.readById(t, id),
       list: (t, f) => server.list(t, f),
       readByKey: (t, k) => server.readByKey(t, k),
+      readInsertedRow: (t, id) => server.readInsertedRow(t, id),
       save: (t, id, b, op, c) => server.save(t, id, b, op, c),
       remove: (t, id, b, op) => server.remove(t, id, b, op),
       insert: async () => {
@@ -506,6 +508,41 @@ describe('SyncEngine, audit regressions', () => {
     expect(server.calls.filter((c) => c.call === 'insert')).toHaveLength(1);
     expect(timers).toContain(LOCK_RETRY_MS);
     expect(engine.state().pending).toBe(1);
+  });
+
+  it('S-02: an edited row with this id is confirmed only if the row as inserted holds the insert', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', { ...day(), mood: 1 }); // inserted by someone else
+    server.touch('diary_day', DAY, { mood: 2 });
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.conflicts()).toEqual([expect.objectContaining({ rowId: DAY, type: 'changed' })]);
+
+    const ok = await setup();
+    ok.server.seed('diary_day', day(4)); // this insert, edited afterwards
+    ok.server.touch('diary_day', DAY, { mood: 2 });
+    await ok.engine.enqueueInsert('diary_day', day(4));
+    await ok.engine.flush();
+    expect(ok.engine.state().complete).toBe(true);
+  });
+
+  it('S-02: a row at a later version whose data never changed is compared as it is', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', { ...day(), mood: 1, version: 3 }); // bumps only, no history
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.state().conflicts).toBe(1);
+  });
+
+  it('S-02: a failed history read is retried, never taken as a match', async () => {
+    const { engine, server } = await setup();
+    server.seed('diary_day', day(4));
+    server.touch('diary_day', DAY, { mood: 2 });
+    server.failNext('readInsertedRow', { httpStatus: 503, code: 'unavailable' });
+    await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.state()).toMatchObject({ complete: false, conflicts: 0 });
+    expect(server.calls.filter((c) => c.call === 'readInsertedRow')).toHaveLength(1);
   });
 });
 

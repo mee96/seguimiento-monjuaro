@@ -51,6 +51,11 @@ export interface SyncTransport {
    * transport without it (the test fake) sends as whoever it is.
    */
   forOwner?(userId: string): SyncTransport;
+  /**
+   * The oldest row the history (change_log_view) keeps for this id, that is the row as it
+   * was before its first change of data, or null when its data never changed.
+   */
+  readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
   /** Every visible row matching every column of filter, oldest first, all pages. */
   list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>>;
   /**

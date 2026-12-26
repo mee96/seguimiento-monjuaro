@@ -711,10 +711,21 @@ export class SyncEngine {
     }
     const existing = byId.value;
     if (existing) {
-      // The id was made on this device, so the row is this insert, applied with its answer
-      // lost. If it is still at version 1 it must hold what was sent; if not, it is kept as a
-      // conflict. Later versions are another device's work: confirmed, but nothing is rebased.
-      if (versionOf(existing) === 1 && !holdsInsert(entry.payload, existing)) {
+      // A row with this id: confirmed only when the row as it was inserted holds what was
+      // sent. The history keeps the row before every change of its data (a version bump alone
+      // is not recorded), so the inserted row is the oldest entry there, or the row itself if
+      // its data never changed. Otherwise it is a conflict with the server row. Nothing is
+      // rebased.
+      let inserted: JsonObject = existing;
+      if (versionOf(existing) !== 1) {
+        const history = await transport.readInsertedRow(entry.table, entry.rowId);
+        if (!history.ok) {
+          await this.onError(entry, history.error, 'read');
+          return;
+        }
+        inserted = history.value ?? existing;
+      }
+      if (!holdsInsert(entry.payload, inserted)) {
         await this.toConflict(entry, 'changed', existing);
         return;
       }

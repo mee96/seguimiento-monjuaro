@@ -1,7 +1,7 @@
 import { SyncTransport, TransportError, TransportResult, WriteResponse } from '../sync-transport';
 import { DAY_CHILD_TABLES, JsonObject, JsonValue, SyncTable } from '../sync-types';
 
-type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey' | 'list';
+type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey' | 'list' | 'readInsertedRow';
 
 /**
  * The database's own unique rules and column defaults, written here from the migrations and
@@ -45,6 +45,8 @@ export class FakeServer implements SyncTransport {
    * and the write functions answer as if none existed.
    */
   hidden = false;
+  /** The old row of every change and delete, as private.change_log keeps it. */
+  readonly history: { table: SyncTable; id: string; oldRow: JsonObject }[] = [];
   /** The next successful insert answers without its row, as PostgREST can when RLS hides it. */
   blankInsertAnswer = false;
 
@@ -76,6 +78,7 @@ export class FakeServer implements SyncTransport {
     if (!row) {
       throw new Error('no row');
     }
+    this.history.push({ table, id, oldRow: row });
     this.rows(table).set(id, { ...row, ...changes, version: (row['version'] as number) + 1 });
   }
 
@@ -174,6 +177,7 @@ export class FakeServer implements SyncTransport {
       response = { status: 'conflict', row, parent: null };
     } else {
       const next = { ...row, ...changes, version: baseVersion + 1 };
+      this.history.push({ table, id, oldRow: row });
       rows.set(id, next);
       this.ops.set(opId, { kind: 'save', id });
       response = { status: 'saved', row: next, parent: this.bumpDay(table, next) };
@@ -235,6 +239,16 @@ export class FakeServer implements SyncTransport {
       Object.entries(filter).every(([k, v]) => r[k] === v),
     );
     return { ok: true, value: rows.map((r) => structuredClone(r)) };
+  }
+
+  async readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>> {
+    this.calls.push({ call: 'readInsertedRow', table, id });
+    const failure = this.takeFailure('readInsertedRow');
+    if (failure) {
+      return { ok: false, error: failure.error };
+    }
+    const first = this.history.find((h) => h.table === table && h.id === id);
+    return { ok: true, value: this.hidden ? null : (first?.oldRow ?? null) };
   }
 
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
