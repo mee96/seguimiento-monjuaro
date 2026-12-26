@@ -1,38 +1,110 @@
-import { OutboxEntry } from './sync-types';
+import { OutboxEntry, SyncError } from './sync-types';
+
+/** A new entry, before the store gives it its place in the queue and its first revision. */
+export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'rev'>;
+
+/** One step of an atomic write. expectedRev is the revision the caller last read. */
+export type OutboxWrite =
+  | { readonly op: 'replace'; readonly entry: OutboxEntry; readonly expectedRev: number }
+  | { readonly op: 'remove'; readonly opId: string; readonly expectedRev: number };
 
 /**
- * Durable storage of the outbox of one user. put and delete resolve only once the change is
- * stored, so the app can say "Saved on this device" after put resolves.
+ * Durable storage of the outbox of one user, shared by every tab of that user. Every method
+ * resolves only once the change is stored, so the app can say "Saved on this device".
+ *
+ * Writes are conditional: commit applies all its steps or none, and only if every entry is
+ * still stored with the revision the caller read. A tab that answers late therefore cannot
+ * bring back an entry another tab confirmed, nor undo a choice she made in another tab.
+ *
+ * While sign-out is under way (a flag shared by every tab), add throws SyncError('signing-out')
+ * and commit changes nothing, so the list shown on the sign-out screen stays as it was read.
  */
 export interface OutboxStore {
   readonly userId: string;
-  /** Every entry, in creation order. */
+  /** Every entry, in queue order. */
   list(): Promise<OutboxEntry[]>;
-  put(entry: OutboxEntry): Promise<void>;
-  delete(opId: string): Promise<void>;
+  /** Stores a new entry with the next place in the queue, shared by every tab. */
+  add(entry: NewOutboxEntry): Promise<OutboxEntry>;
+  /**
+   * true when every step was applied; false when nothing was, because an entry had changed or
+   * sign-out is under way.
+   */
+  commit(writes: readonly OutboxWrite[]): Promise<boolean>;
+  /**
+   * Sign-out marks, shared by every tab. Each sign-out adds its own token and removes only
+   * that one; adding and confirming entries are refused while any token is there.
+   */
+  addSigningOut(token: string): Promise<void>;
+  removeSigningOut(tokens: readonly string[]): Promise<void>;
+  signingOutTokens(): Promise<string[]>;
   close(): void;
 }
 
 /** Opens the outbox of one user. Never opens another user's. */
 export type OutboxStoreFactory = (userId: string) => Promise<OutboxStore>;
 
-/** In-memory outbox for tests. Entries of every user live in one shared map, by user. */
+/** What two tabs of the same user share in memory: the entries and the queue counter. */
+export interface MemoryOutboxData {
+  readonly rows: Map<string, OutboxEntry>;
+  seq: number;
+  signingOut?: string[];
+}
+
+/** In-memory outbox for tests. Two stores opened on the same data behave like two tabs. */
 export class MemoryOutboxStore implements OutboxStore {
   constructor(
     readonly userId: string,
-    private readonly rows: Map<string, OutboxEntry> = new Map(),
+    private readonly data: MemoryOutboxData = { rows: new Map(), seq: 0 },
   ) {}
 
   async list(): Promise<OutboxEntry[]> {
-    return [...this.rows.values()].sort((a, b) => a.seq - b.seq).map((e) => structuredClone(e));
+    return [...this.data.rows.values()]
+      .sort((a, b) => a.seq - b.seq)
+      .map((e) => structuredClone(e));
   }
 
-  async put(entry: OutboxEntry): Promise<void> {
-    this.rows.set(entry.opId, structuredClone(entry));
+  async add(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    if (this.data.signingOut?.length) {
+      throw new SyncError('signing-out');
+    }
+    this.data.seq += 1;
+    const stored: OutboxEntry = { ...entry, seq: this.data.seq, rev: 1 };
+    this.data.rows.set(stored.opId, structuredClone(stored));
+    return structuredClone(stored);
   }
 
-  async delete(opId: string): Promise<void> {
-    this.rows.delete(opId);
+  async commit(writes: readonly OutboxWrite[]): Promise<boolean> {
+    const rows = this.data.rows;
+    if (this.data.signingOut?.length) {
+      return false;
+    }
+    for (const w of writes) {
+      const opId = w.op === 'replace' ? w.entry.opId : w.opId;
+      if (rows.get(opId)?.rev !== w.expectedRev) {
+        return false;
+      }
+    }
+    for (const w of writes) {
+      if (w.op === 'replace') {
+        rows.set(w.entry.opId, structuredClone({ ...w.entry, rev: w.expectedRev + 1 }));
+      } else {
+        rows.delete(w.opId);
+      }
+    }
+    return true;
+  }
+
+  async addSigningOut(token: string): Promise<void> {
+    const tokens = this.data.signingOut ?? [];
+    this.data.signingOut = tokens.includes(token) ? tokens : [...tokens, token];
+  }
+
+  async removeSigningOut(tokens: readonly string[]): Promise<void> {
+    this.data.signingOut = (this.data.signingOut ?? []).filter((t) => !tokens.includes(t));
+  }
+
+  async signingOutTokens(): Promise<string[]> {
+    return [...(this.data.signingOut ?? [])];
   }
 
   close(): void {
@@ -44,18 +116,18 @@ export class MemoryOutboxStore implements OutboxStore {
 export function memoryOutboxFactory(): {
   factory: OutboxStoreFactory;
   opened: string[];
-  data: Map<string, Map<string, OutboxEntry>>;
+  data: Map<string, MemoryOutboxData>;
 } {
-  const data = new Map<string, Map<string, OutboxEntry>>();
+  const data = new Map<string, MemoryOutboxData>();
   const opened: string[] = [];
   const factory: OutboxStoreFactory = async (userId) => {
     opened.push(userId);
-    let rows = data.get(userId);
-    if (!rows) {
-      rows = new Map();
-      data.set(userId, rows);
+    let shared = data.get(userId);
+    if (!shared) {
+      shared = { rows: new Map(), seq: 0 };
+      data.set(userId, shared);
     }
-    return new MemoryOutboxStore(userId, rows);
+    return new MemoryOutboxStore(userId, shared);
   };
   return { factory, opened, data };
 }

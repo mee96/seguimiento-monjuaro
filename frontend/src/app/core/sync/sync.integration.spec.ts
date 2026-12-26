@@ -84,6 +84,7 @@ function losingFirstAnswer(inner: SyncTransport): SyncTransport & { readonly los
     insert: (t, r) => inner.insert(t, r),
     readById: (t, id) => inner.readById(t, id),
     readByKey: (t, k) => inner.readByKey(t, k),
+    readInsertedRow: (t, id) => inner.readInsertedRow(t, id),
     list: (t, f) => inner.list(t, f),
     remove: (t, id, b, op) => inner.remove(t, id, b, op),
     async save(t, id, b, op, c) {
@@ -158,6 +159,14 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
       const listed = await real.list('diary_day', { local_date: date });
       expect(listed).toMatchObject({ ok: true, value: [{ id: dayId, version: 3 }] });
 
+      // The history keeps the day as it was inserted (mood 3; the section's bump to version 2
+      // is not a change of data), which is how a lost insert answer is told apart from another
+      // device's row once the row has moved on.
+      expect(await real.readInsertedRow('diary_day', dayId)).toMatchObject({
+        ok: true,
+        value: { id: dayId, mood: 3 },
+      });
+
       // Device B still had version 1: its change is a conflict and nothing is written.
       await b.engine.enqueueSave('diary_day', dayId, 1, { mood: 1 });
       await b.engine.flush();
@@ -167,7 +176,7 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
           server: expect.objectContaining({ mood: 4, version: 3 }),
         }),
       ]);
-      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId);
+      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId, b.engine.conflicts()[0].rev);
 
       // Device B creates the same day with another id: a duplicate, with the server day found.
       await b.engine.enqueueInsert('diary_day', {
@@ -182,7 +191,7 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
           server: expect.objectContaining({ id: dayId }),
         }),
       ]);
-      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId);
+      await b.engine.resolveKeepServer(b.engine.conflicts()[0].opId, b.engine.conflicts()[0].rev);
 
       // Delete the section, then the day on top of what A knows: the delete of the day is rebased.
       await a.engine.enqueueDelete('diary_section', sectionId, 1, { dayId });

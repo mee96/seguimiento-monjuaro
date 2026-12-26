@@ -16,10 +16,24 @@ interface PostgrestLikeError {
   readonly message?: string;
 }
 
+/** The server raises this message (23505) when an id was used by a row that was deleted. */
+const DELETED_ID_MESSAGE = 'id belongs to a deleted row';
+
 function toError(error: PostgrestLikeError | null, status: number): TransportError {
   const code = error?.code ? error.code : null;
-  // supabase-js reports a fetch that never got an answer with status 0.
-  return { httpStatus: status, code, message: error?.message ?? null };
+  // supabase-js reports a fetch that never got an answer with status 0. The message is read
+  // here once and dropped: it can quote the value that was refused.
+  const deletedId = code === '23505' && (error?.message ?? '').includes(DELETED_ID_MESSAGE);
+  return deletedId ? { httpStatus: status, code, deletedId } : { httpStatus: status, code };
+}
+
+/** Columns safe to send as filters: ids say nothing about her health. */
+function isIdColumn(column: string): boolean {
+  return column === 'id' || column.endsWith('_id');
+}
+
+function sameValue(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  return (a ?? null) === (b ?? null);
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -65,35 +79,74 @@ function toWriteResponse(data: unknown): WriteResponse | null {
 
 const MALFORMED: TransportResult<never> = {
   ok: false,
-  error: { httpStatus: 200, code: 'malformed-response', message: null },
+  error: { httpStatus: 200, code: 'malformed-response' },
 };
 
-/** Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call. */
-export class SupabaseTransport implements SyncTransport {
-  constructor(private readonly loadClient: () => Promise<SupabaseClient>) {}
+/** Rows per request when reading a table; the Data API returns at most max_rows (1000) at once. */
+export const PAGE_SIZE = 1000;
 
-  private async client(): Promise<SupabaseClient | TransportError> {
+interface Bound {
+  readonly client: SupabaseClient;
+  /** The access token of the session checked for this request, sent with it explicitly. */
+  readonly auth: string;
+}
+
+/** A request builder of supabase-js: each one can carry its own Authorization header. */
+interface WithHeader<T> {
+  setHeader(name: string, value: string): T;
+}
+
+/**
+ * Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call.
+ * A transport made with forOwner() sends each request with the access token of the session it
+ * checked just before, and only when that session belongs to the owner: a sign-in of another
+ * user in between cannot make the request run as that user.
+ */
+export class SupabaseTransport implements SyncTransport {
+  constructor(
+    private readonly loadClient: () => Promise<SupabaseClient>,
+    private readonly owner: string | null = null,
+  ) {}
+
+  forOwner(userId: string): SupabaseTransport {
+    return new SupabaseTransport(this.loadClient, userId);
+  }
+
+  private async bind(): Promise<Bound | TransportError> {
+    let client: SupabaseClient;
     try {
-      return await this.loadClient();
+      client = await this.loadClient();
     } catch {
-      return { httpStatus: 0, code: null, message: null };
+      return { httpStatus: 0, code: null };
     }
+    const { data } = await client.auth.getSession();
+    const session = data.session;
+    if (!session) {
+      return { httpStatus: 401, code: 'no-session' };
+    }
+    if (this.owner !== null && session.user.id !== this.owner) {
+      return { httpStatus: 401, code: 'wrong-user' };
+    }
+    return { client, auth: `Bearer ${session.access_token}` };
   }
 
   private signal(): AbortSignal {
     return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   }
 
+  private authed<T extends WithHeader<T>>(bound: Bound, builder: T): T {
+    return builder.setHeader('Authorization', bound.auth);
+  }
+
   async insert(table: SyncTable, row: JsonObject): Promise<TransportResult<JsonObject | null>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    const { data, error, status } = await client
-      .from(table)
-      .insert(row)
-      .select()
-      .abortSignal(this.signal());
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client.from(table).insert(row).select(),
+    ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
@@ -105,11 +158,14 @@ export class SupabaseTransport implements SyncTransport {
     name: string,
     args: Record<string, JsonValue>,
   ): Promise<TransportResult<WriteResponse>> {
-    const client = await this.client();
-    if (!('rpc' in client)) {
-      return { ok: false, error: client };
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    const { data, error, status } = await client.rpc(name, args).abortSignal(this.signal());
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client.rpc(name, args),
+    ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
@@ -151,45 +207,104 @@ export class SupabaseTransport implements SyncTransport {
     return this.readByKey(table, { id });
   }
 
-  async list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
+  /**
+   * Every row matching filter, page by page, so no row is left out when there are more than
+   * the server returns at once. Ordered by created_at and id, which keeps the pages stable.
+   */
+  private async readAll(
+    table: SyncTable,
+    filter: JsonObject,
+  ): Promise<TransportResult<JsonObject[]>> {
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
     }
-    let query = client.from(table).select('*');
-    for (const [column, value] of Object.entries(filter)) {
-      query =
-        value === null
-          ? query.is(column, null)
-          : query.eq(column, value as string | number | boolean);
+    const rows: JsonObject[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      let query = bound.client.from(table).select('*');
+      for (const [column, value] of Object.entries(filter)) {
+        query =
+          value === null
+            ? query.is(column, null)
+            : query.eq(column, value as string | number | boolean);
+      }
+      const { data, error, status } = await this.authed(
+        bound,
+        query
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      ).abortSignal(this.signal());
+      if (error) {
+        return { ok: false, error: toError(error, status) };
+      }
+      const page = Array.isArray(data) ? data.filter(isObject) : [];
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) {
+        return { ok: true, value: rows };
+      }
     }
-    const { data, error, status } = await query
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .abortSignal(this.signal());
+  }
+
+  async readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>> {
+    const bound = await this.bind();
+    if (!('client' in bound)) {
+      return { ok: false, error: bound };
+    }
+    // Only the id and the table name go in the URL. The server orders and returns one entry,
+    // the oldest, so no page limit can leave it out.
+    const { data, error, status } = await this.authed(
+      bound,
+      bound.client
+        .from('change_log_view')
+        .select('table_name, old_version, old_row')
+        .eq('record_id', id)
+        .eq('table_name', table)
+        .order('old_version', { ascending: true })
+        .order('changed_at', { ascending: true })
+        .limit(1),
+    ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
-    return { ok: true, value: Array.isArray(data) ? data.filter(isObject) : [] };
+    // At most one entry, and exactly the shape asked for; anything else is not trusted.
+    if (!Array.isArray(data) || data.length > 1) {
+      return MALFORMED;
+    }
+    if (data.length === 0) {
+      return { ok: true, value: null };
+    }
+    const [first] = data as unknown[];
+    if (
+      !isObject(first) ||
+      first['table_name'] !== table ||
+      typeof first['old_version'] !== 'number' ||
+      !isObject(first['old_row'])
+    ) {
+      return MALFORMED;
+    }
+    return { ok: true, value: first['old_row'] };
+  }
+
+  list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
+    return this.readAll(table, filter);
   }
 
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
-    const client = await this.client();
-    if (!('from' in client)) {
-      return { ok: false, error: client };
-    }
-    let query = client.from(table).select('*');
+    const server: JsonObject = {};
+    const local: [string, JsonValue][] = [];
     for (const [column, value] of Object.entries(key)) {
-      query =
-        value === null
-          ? query.is(column, null)
-          : query.eq(column, value as string | number | boolean);
+      if (isIdColumn(column)) {
+        server[column] = value;
+      } else {
+        local.push([column, value]);
+      }
     }
-    const { data, error, status } = await query.limit(1).abortSignal(this.signal());
-    if (error) {
-      return { ok: false, error: toError(error, status) };
+    const result = await this.readAll(table, server);
+    if (!result.ok) {
+      return result;
     }
-    const first: unknown = Array.isArray(data) ? data[0] : null;
-    return { ok: true, value: isObject(first) ? first : null };
+    const match = result.value.find((row) => local.every(([c, v]) => sameValue(row[c], v)));
+    return { ok: true, value: match ?? null };
   }
 }

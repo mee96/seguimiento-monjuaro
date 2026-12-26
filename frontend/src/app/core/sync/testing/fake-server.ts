@@ -1,7 +1,34 @@
 import { SyncTransport, TransportError, TransportResult, WriteResponse } from '../sync-transport';
-import { DAY_CHILD_TABLES, JsonObject, NATURAL_KEYS, SyncTable } from '../sync-types';
+import { DAY_CHILD_TABLES, JsonObject, JsonValue, SyncTable } from '../sync-types';
 
-type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey' | 'list';
+type Call = 'insert' | 'save' | 'remove' | 'readById' | 'readByKey' | 'list' | 'readInsertedRow';
+
+/**
+ * The database's own unique rules and column defaults, written here from the migrations and
+ * not taken from the engine's NATURAL_KEYS, so a mistake there shows up in the tests.
+ * where: the rule only binds rows matching it (a partial index).
+ */
+const UNIQUE: Partial<Record<SyncTable, { columns: string[]; where?: JsonObject }>> = {
+  profile: { columns: [] },
+  programme: { columns: [], where: { active: true } },
+  planned_dose: { columns: ['prescription_id', 'planned_on'] },
+  administration: { columns: ['planned_dose_id'] },
+  measurement_zone: { columns: ['name', 'side'] },
+  measurement_session: { columns: ['measured_on'] },
+  measurement_value: { columns: ['zone_id', 'measured_on'] },
+  diary_day: { columns: ['local_date'] },
+  diary_section: { columns: ['day_id', 'section'] },
+  diary_symptom: { columns: ['day_id', 'category', 'kind'] },
+};
+
+const DEFAULTS: Partial<Record<SyncTable, JsonObject>> = {
+  programme: { active: true },
+  measurement_zone: { side: 'none' },
+};
+
+function matches(row: JsonObject, filter: JsonObject): boolean {
+  return Object.entries(filter).every(([k, v]) => (row[k] ?? null) === (v as JsonValue));
+}
 
 /**
  * A small in-memory imitation of the server contract (P8): versions, op ids, deleted ids,
@@ -13,6 +40,15 @@ export class FakeServer implements SyncTransport {
   readonly deletedIds = new Set<string>();
   readonly calls: { call: Call; table: SyncTable; id: string | null; opId?: string }[] = [];
   private readonly failures: { call: Call; error: TransportError; afterApply: boolean }[] = [];
+  /**
+   * As before the 42501 check (S-01): the session's TOTP is too old, so RLS hides every row
+   * and the write functions answer as if none existed.
+   */
+  hidden = false;
+  /** The old row of every change and delete, as private.change_log keeps it. */
+  readonly history: { table: SyncTable; id: string; oldRow: JsonObject }[] = [];
+  /** The next successful insert answers without its row, as PostgREST can when RLS hides it. */
+  blankInsertAnswer = false;
 
   /** The next `call` fails with `error`. With afterApply, it is applied first and its answer lost. */
   failNext(call: Call, error: Partial<TransportError>, afterApply = false): void {
@@ -21,7 +57,7 @@ export class FakeServer implements SyncTransport {
       error: {
         httpStatus: error.httpStatus ?? 400,
         code: error.code ?? null,
-        message: error.message ?? null,
+        ...(error.deletedId ? { deletedId: true } : {}),
       },
       afterApply,
     });
@@ -42,6 +78,7 @@ export class FakeServer implements SyncTransport {
     if (!row) {
       throw new Error('no row');
     }
+    this.history.push({ table, id, oldRow: row });
     this.rows(table).set(id, { ...row, ...changes, version: (row['version'] as number) + 1 });
   }
 
@@ -79,37 +116,40 @@ export class FakeServer implements SyncTransport {
     if (this.deletedIds.has(id)) {
       return {
         ok: false,
-        error: { httpStatus: 409, code: '23505', message: 'id belongs to a deleted row' },
+        error: { httpStatus: 409, code: '23505', deletedId: true },
       };
     }
     if (rows.has(id)) {
-      return {
-        ok: false,
-        error: { httpStatus: 409, code: '23505', message: 'duplicate key value' },
-      };
+      return { ok: false, error: { httpStatus: 409, code: '23505' } };
     }
-    const keys = NATURAL_KEYS[table];
+    const full: JsonObject = { ...DEFAULTS[table], ...row };
+    const rule = UNIQUE[table];
     if (
-      keys &&
-      keys.length > 0 &&
-      [...rows.values()].some((r) => keys.every((k) => r[k] === row[k]))
+      rule &&
+      (!rule.where || matches(full, rule.where)) &&
+      [...rows.values()].some(
+        (r) =>
+          (!rule.where || matches(r, rule.where)) &&
+          rule.columns.every((k) => (r[k] ?? null) === (full[k] ?? null)),
+      )
     ) {
-      return {
-        ok: false,
-        error: { httpStatus: 409, code: '23505', message: 'duplicate key value' },
-      };
+      return { ok: false, error: { httpStatus: 409, code: '23505' } };
     }
     if (DAY_CHILD_TABLES.includes(table) && !this.rows('diary_day').has(row['day_id'] as string)) {
       return {
         ok: false,
-        error: { httpStatus: 409, code: '23503', message: 'violates foreign key' },
+        error: { httpStatus: 409, code: '23503' },
       };
     }
-    const stored = { ...row, version: 1 };
+    const stored = { ...full, version: 1 };
     rows.set(id, stored);
     this.bumpDay(table, stored);
     if (failure) {
       return { ok: false, error: failure.error };
+    }
+    if (this.blankInsertAnswer) {
+      this.blankInsertAnswer = false;
+      return { ok: true, value: null };
     }
     return { ok: true, value: stored };
   }
@@ -127,9 +167,9 @@ export class FakeServer implements SyncTransport {
       return { ok: false, error: failure.error };
     }
     const rows = this.rows(table);
-    const row = rows.get(id) ?? null;
+    const row = this.hidden ? null : (rows.get(id) ?? null);
     let response: WriteResponse;
-    if (this.ops.has(opId)) {
+    if (this.ops.has(opId) && !this.hidden) {
       response = { status: 'applied', row, parent: null };
     } else if (!row) {
       response = { status: 'not_found', row: null, parent: null };
@@ -137,6 +177,7 @@ export class FakeServer implements SyncTransport {
       response = { status: 'conflict', row, parent: null };
     } else {
       const next = { ...row, ...changes, version: baseVersion + 1 };
+      this.history.push({ table, id, oldRow: row });
       rows.set(id, next);
       this.ops.set(opId, { kind: 'save', id });
       response = { status: 'saved', row: next, parent: this.bumpDay(table, next) };
@@ -159,9 +200,9 @@ export class FakeServer implements SyncTransport {
       return { ok: false, error: failure.error };
     }
     const rows = this.rows(table);
-    const row = rows.get(id) ?? null;
+    const row = this.hidden ? null : (rows.get(id) ?? null);
     let response: WriteResponse;
-    if (this.ops.has(opId)) {
+    if (this.ops.has(opId) && !this.hidden) {
       response = { status: 'applied', row: null, parent: null };
     } else if (!row) {
       response = { status: 'gone', row: null, parent: null };
@@ -185,7 +226,7 @@ export class FakeServer implements SyncTransport {
     if (failure) {
       return { ok: false, error: failure.error };
     }
-    return { ok: true, value: this.rows(table).get(id) ?? null };
+    return { ok: true, value: this.hidden ? null : (this.rows(table).get(id) ?? null) };
   }
 
   async list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>> {
@@ -200,15 +241,23 @@ export class FakeServer implements SyncTransport {
     return { ok: true, value: rows.map((r) => structuredClone(r)) };
   }
 
+  async readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>> {
+    this.calls.push({ call: 'readInsertedRow', table, id });
+    const failure = this.takeFailure('readInsertedRow');
+    if (failure) {
+      return { ok: false, error: failure.error };
+    }
+    const first = this.history.find((h) => h.table === table && h.id === id);
+    return { ok: true, value: this.hidden ? null : (first?.oldRow ?? null) };
+  }
+
   async readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>> {
     this.calls.push({ call: 'readByKey', table, id: null });
     const failure = this.takeFailure('readByKey');
     if (failure) {
       return { ok: false, error: failure.error };
     }
-    const match = [...this.rows(table).values()].find((r) =>
-      Object.entries(key).every(([k, v]) => r[k] === v),
-    );
-    return { ok: true, value: match ?? null };
+    const match = [...this.rows(table).values()].find((r) => matches(r, key));
+    return { ok: true, value: this.hidden ? null : (match ?? null) };
   }
 }

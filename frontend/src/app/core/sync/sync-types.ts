@@ -26,6 +26,8 @@ export const DAY_CHILD_TABLES: readonly SyncTable[] = ['diary_section', 'diary_s
  */
 export const NATURAL_KEYS: Partial<Record<SyncTable, readonly string[]>> = {
   profile: [],
+  // Only one active programme per user (partial unique index where active).
+  programme: ['active'],
   planned_dose: ['prescription_id', 'planned_on'],
   administration: ['planned_dose_id'],
   measurement_zone: ['name', 'side'],
@@ -35,6 +37,20 @@ export const NATURAL_KEYS: Partial<Record<SyncTable, readonly string[]>> = {
   diary_section: ['day_id', 'section'],
   diary_symptom: ['day_id', 'category', 'kind'],
 };
+
+/** Column defaults the database applies when an insert leaves a natural key column out. */
+export const NATURAL_KEY_DEFAULTS: Partial<Record<SyncTable, JsonObject>> = {
+  programme: { active: true },
+  measurement_zone: { side: 'none' },
+};
+
+/**
+ * Whether an insert is bound by the table's unique rule at all: an inactive programme is not
+ * (the index is partial), so a 23505 on it can only be a retry or a deleted id.
+ */
+export function naturalKeyApplies(table: SyncTable, key: JsonObject): boolean {
+  return table !== 'programme' || key['active'] === true;
+}
 
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -66,8 +82,10 @@ export interface SyncConflictInfo {
 export interface OutboxEntry {
   /** Operation id, created once and sent on every retry. */
   readonly opId: string;
-  /** Creation order on this device. */
+  /** Creation order, shared by every tab of this user (given by the store). */
   readonly seq: number;
+  /** Bumped by the store on every write, so a late write from another tab cannot undo one. */
+  readonly rev: number;
   readonly userId: string;
   readonly kind: OpKind;
   readonly table: SyncTable;
@@ -80,6 +98,10 @@ export interface OutboxEntry {
   readonly dayId: string | null;
   readonly createdAt: number;
   readonly attempts: number;
+  /** Answers saying the day of this section or symptom is not on the server yet (23503). */
+  readonly missingDayAttempts: number;
+  /** When the session was last refreshed after a 401 for this entry, in any tab; or null. */
+  readonly refreshedAt: number | null;
   readonly nextAttemptAt: number;
   readonly state: EntryState;
   /** An error code (SQLSTATE or HTTP status) only, never values. */
@@ -97,17 +119,24 @@ export interface SyncState {
   readonly paused: readonly PauseReason[];
   /** createdAt of the oldest entry not yet confirmed, or null. */
   readonly oldestPendingAt: number | null;
-  /** true only when nothing is left: no pending, failed or conflicting entry. */
+  /** false until the outbox has been read from the device: until then nothing is known. */
+  readonly loaded: boolean;
+  /**
+   * true only when the outbox has been read, no change is being stored and nothing is left:
+   * no pending, failed or conflicting entry.
+   */
   readonly complete: boolean;
 }
 
+/** Before an outbox is open: unknown, so never complete. */
 export const EMPTY_SYNC_STATE: SyncState = {
   pending: 0,
   failed: 0,
   conflicts: 0,
   paused: [],
   oldestPendingAt: null,
-  complete: true,
+  loaded: false,
+  complete: false,
 };
 
 /** What the sign-out screen may show: never values. */
@@ -125,6 +154,11 @@ export interface SyncConflict {
   readonly kind: OpKind;
   readonly rowId: string;
   readonly type: ConflictType;
+  /**
+   * The revision she is shown. A choice is only applied to this revision: if the conflict
+   * changed since (another tab, a newer server version), the choice is refused.
+   */
+  readonly rev: number;
   /** The change kept on this device. */
   readonly local: JsonObject | null;
   readonly server: JsonObject | null;
@@ -138,7 +172,15 @@ export interface ConfirmedChange {
 }
 
 export class SyncError extends Error {
-  constructor(readonly code: 'not-found' | 'not-a-conflict' | 'cannot-keep-mine' | 'closed') {
+  constructor(
+    readonly code:
+      | 'not-found'
+      | 'not-a-conflict'
+      | 'conflict-changed'
+      | 'cannot-keep-mine'
+      | 'closed'
+      | 'signing-out',
+  ) {
     super(code);
     this.name = 'SyncError';
   }

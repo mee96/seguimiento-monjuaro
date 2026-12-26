@@ -99,8 +99,9 @@ select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1',
 reset role;
 select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2', 31 * 86400);
 set local role authenticated;
-select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') ->> 'status',
-  'not_found', 'A with a 31-day-old TOTP cannot write through save_change (P2)');
+select throws_ok(
+  $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') $$,
+  '42501', null, 'A with a 31-day-old TOTP cannot write through save_change, and is told so (P2, S-01)');
 reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;

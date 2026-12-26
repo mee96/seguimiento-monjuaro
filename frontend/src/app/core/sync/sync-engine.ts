@@ -1,12 +1,15 @@
 import { backoffMs, classifyError, isDeletedIdError, MISSING_DAY_ATTEMPTS } from './classify';
-import { OutboxStore } from './outbox-store';
+import { NewOutboxEntry, OutboxStore, OutboxWrite } from './outbox-store';
 import { ParentRef, SyncTransport, TransportError, WriteResponse } from './sync-transport';
 import {
   ConfirmedChange,
   ConflictType,
   DAY_CHILD_TABLES,
   JsonObject,
+  JsonValue,
+  NATURAL_KEY_DEFAULTS,
   NATURAL_KEYS,
+  naturalKeyApplies,
   OpKind,
   OutboxEntry,
   PauseReason,
@@ -35,7 +38,37 @@ export interface SyncEngineDeps {
   readonly newId: () => string;
   /** Runs fn after ms; returns a function that cancels it. */
   readonly setTimer: (fn: () => void, ms: number) => () => void;
+  /**
+   * The user of the session the transport would send with right now. When it is not the owner
+   * of this outbox, nothing is sent (another user signed in, in this tab or another one).
+   */
+  readonly currentUserId?: () => string | null;
+  /**
+   * Runs fn while holding a lock shared by every tab of this user. Without wait, resolves false
+   * at once when another tab holds it; with wait, waits for it. Without it, this engine is the
+   * only sender.
+   */
+  readonly sendLock?: (fn: () => Promise<void>, wait: boolean) => Promise<boolean>;
+  /**
+   * Holds a lock for one sign-out while it is under way, released when it ends, when the
+   * engine closes or when the tab goes away. A sign-out mark whose lock nobody holds is left
+   * over from a tab that reloaded or closed, and is removed. Without it, every mark counts.
+   */
+  readonly signOutHold?: SignOutHold;
 }
+
+export interface SignOutHold {
+  /** Resolves once the lock for this token is held, with the function that releases it. */
+  hold(token: string): Promise<() => void>;
+  /** The tokens among these whose lock is held now, by any tab. */
+  held(tokens: readonly string[]): Promise<string[]>;
+}
+
+/** How long a tab waits before trying again when another tab is sending. */
+export const LOCK_RETRY_MS = 2000;
+
+/** After a 401, the session is refreshed at most once per entry in this time, in any tab. */
+export const REFRESH_WINDOW_MS = 10 * 60_000;
 
 export interface ChildOptions {
   /** Required for diary_section and diary_symptom. */
@@ -47,6 +80,41 @@ function versionOf(row: JsonObject | null): number | null {
   return typeof v === 'number' && Number.isInteger(v) ? v : null;
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+
+/** Whether the server holds the value she sent, allowing for how it writes numbers and times. */
+function sameValue(sent: JsonValue | undefined, stored: JsonValue | undefined): boolean {
+  const a = sent ?? null;
+  const b = stored ?? null;
+  if (a === b) {
+    return true;
+  }
+  if (typeof a === 'number' || typeof b === 'number') {
+    return a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b);
+  }
+  if (typeof a === 'string' && typeof b === 'string' && ISO_TIME.test(a) && ISO_TIME.test(b)) {
+    return Date.parse(a) === Date.parse(b);
+  }
+  if (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null) {
+    if (Array.isArray(a) || Array.isArray(b)) {
+      return (
+        Array.isArray(a) &&
+        Array.isArray(b) &&
+        a.length === b.length &&
+        a.every((v, i) => sameValue(v, b[i]))
+      );
+    }
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((k) => sameValue(a[k], b[k]));
+  }
+  return false;
+}
+
+/** Whether a row holds every column of the insert as she sent it. */
+function holdsInsert(payload: JsonObject | null, row: JsonObject): boolean {
+  return Object.entries(payload ?? {}).every(([column, value]) => sameValue(value, row[column]));
+}
+
 /**
  * The outbox and its sender (7.1 to 7.3). One per signed-in user. Every change is stored
  * before it is sent, sent one at a time in creation order, and removed only when the server
@@ -54,8 +122,19 @@ function versionOf(row: JsonObject | null): number | null {
  */
 export class SyncEngine {
   private entries: OutboxEntry[] = [];
-  private seq = 0;
   private closed = false;
+  /** The outbox has been read from the device at least once. */
+  private loaded = false;
+  /** New entries being written to the device. */
+  private readonly writes = new Set<Promise<unknown>>();
+  /** Sign-out has begun: no new entry is accepted until it is cancelled. */
+  private signingOut = false;
+  /** This engine's own sign-out mark and the release of its lock. */
+  private signOut: { token: string; release: () => void } | null = null;
+  /** beginSignOut and cancelSignOut run one at a time, in the order they were called. */
+  private signOutChain: Promise<unknown> = Promise.resolve();
+  /** A write about the entry just sent was refused by the store (another tab, sign-out). */
+  private refused = false;
   private running: Promise<void> | null = null;
   private again = false;
   private cancelTimer: (() => void) | null = null;
@@ -63,7 +142,6 @@ export class SyncEngine {
   private gatePause: 'needs-totp' | 'needs-sign-in' | null = null;
   /** The server refused for the session: hold until the session changes, so it does not loop. */
   private held = false;
-  private readonly refreshed = new Set<string>();
   private readonly stateListeners = new Set<(state: SyncState) => void>();
   private readonly confirmedListeners = new Set<(change: ConfirmedChange) => void>();
   private readonly entryListeners = new Set<(table: SyncTable) => void>();
@@ -74,7 +152,7 @@ export class SyncEngine {
   static async open(deps: SyncEngineDeps): Promise<SyncEngine> {
     const engine = new SyncEngine(deps);
     await engine.reload();
-    engine.seq = engine.entries.reduce((max, e) => Math.max(max, e.seq), 0);
+    engine.loaded = true;
     engine.emit();
     return engine;
   }
@@ -173,7 +251,8 @@ export class SyncEngine {
       conflicts,
       paused,
       oldestPendingAt: live.length ? Math.min(...live.map((e) => e.createdAt)) : null,
-      complete: live.length === 0,
+      loaded: this.loaded,
+      complete: this.loaded && this.writes.size === 0 && live.length === 0,
     };
   }
 
@@ -186,6 +265,7 @@ export class SyncEngine {
         kind: e.kind,
         rowId: e.rowId,
         type: e.conflict?.type ?? 'changed',
+        rev: e.rev,
         local: e.payload,
         server: e.conflict?.serverRow ?? null,
       }));
@@ -202,14 +282,17 @@ export class SyncEngine {
     }));
   }
 
-  /** Her choice in a "changed" conflict: send her change again on top of the server version. */
-  async resolveKeepMine(opId: string): Promise<void> {
-    const entry = this.conflictEntry(opId);
+  /**
+   * Her choice in a "changed" conflict: send her change again on top of the server version.
+   * rev is the one of the conflict she was shown (SyncConflict.rev).
+   */
+  async resolveKeepMine(opId: string, rev: number): Promise<void> {
+    const entry = await this.choiceEntry(opId, rev);
     const serverVersion = versionOf(entry.conflict?.serverRow ?? null);
     if (entry.conflict?.type !== 'changed' || entry.kind === 'insert' || serverVersion === null) {
       throw new SyncError('cannot-keep-mine');
     }
-    await this.update(entry, {
+    const stored = await this.update(entry, {
       baseVersion: serverVersion,
       state: 'pending',
       attempts: 0,
@@ -217,6 +300,9 @@ export class SyncEngine {
       lastError: null,
       conflict: null,
     });
+    if (!stored) {
+      throw new SyncError('not-a-conflict');
+    }
     void this.flush();
   }
 
@@ -226,10 +312,12 @@ export class SyncEngine {
    * server row: sections and symptoms of a duplicated day point to the server day, and changes
    * to the duplicated row become conflicts on the server row, so none is dropped without a choice.
    */
-  async resolveKeepServer(opId: string): Promise<void> {
-    const entry = this.conflictEntry(opId);
+  async resolveKeepServer(opId: string, rev: number): Promise<void> {
+    const entry = await this.choiceEntry(opId, rev);
     const server = entry.conflict?.serverRow ?? null;
     const serverId = server?.['id'];
+    // Every move and the removal are one write: all of it is stored, or none of it.
+    const writes: OutboxWrite[] = [];
     if (entry.conflict?.type === 'duplicate' && typeof serverId === 'string') {
       for (const other of this.entries) {
         if (other.opId === entry.opId) {
@@ -240,22 +328,34 @@ export class SyncEngine {
             other.kind === 'insert' && other.payload
               ? { ...other.payload, day_id: serverId }
               : other.payload;
-          await this.update(other, { dayId: serverId, payload });
+          writes.push(this.replaceWrite(other, { dayId: serverId, payload }));
         } else if (other.rowId === entry.rowId && other.table === entry.table) {
-          await this.update(other, {
-            rowId: serverId,
-            state: 'conflict',
-            conflict: { type: 'changed', serverRow: server, detectedAt: this.deps.now() },
-          });
+          writes.push(
+            this.replaceWrite(other, {
+              rowId: serverId,
+              state: 'conflict',
+              conflict: { type: 'changed', serverRow: server, detectedAt: this.deps.now() },
+            }),
+          );
         }
       }
     }
-    await this.remove(entry);
+    writes.push({ op: 'remove', opId: entry.opId, expectedRev: entry.rev });
+    const stored = await this.deps.store.commit(writes);
+    await this.reload();
+    this.emit();
+    this.entryChanged(entry.table);
+    if (!stored) {
+      // Another tab changed one of these entries first: nothing was changed here.
+      throw new SyncError('not-a-conflict');
+    }
     void this.flush();
   }
 
   /** Sends a failed entry again, from the first attempt. */
   async retryFailed(opId: string): Promise<void> {
+    await this.refuseWhileSigningOut();
+    await this.reload();
     const entry = this.entries.find((e) => e.opId === opId);
     if (!entry) {
       throw new SyncError('not-found');
@@ -264,6 +364,8 @@ export class SyncEngine {
       await this.update(entry, {
         state: 'pending',
         attempts: 0,
+        missingDayAttempts: 0,
+        // refreshedAt stays: a manual retry is no reason to refresh the session again early.
         nextAttemptAt: this.deps.now(),
         lastError: null,
       });
@@ -279,8 +381,81 @@ export class SyncEngine {
 
   resume(reason: 'locked' | 'signing-out'): void {
     this.pauses.delete(reason);
+    if (reason === 'signing-out') {
+      this.signingOut = false;
+    }
     this.emit();
     void this.flush();
+  }
+
+  /**
+   * First step of signing out (P7). Stops sending and refuses new changes, waits for what was
+   * already being stored or sent, then reads the outbox again from the device. The list it
+   * returns is final until cancelSignOut(): nothing can be added or confirmed meanwhile.
+   */
+  beginSignOut(): Promise<PendingSummaryItem[]> {
+    return this.oneAtATime(() => this.startSignOut());
+  }
+
+  private async startSignOut(): Promise<PendingSummaryItem[]> {
+    if (this.closed) {
+      throw new SyncError('closed');
+    }
+    this.signingOut = true;
+    this.pause('signing-out');
+    // Shared by every tab: from here no tab can add, confirm or resolve an entry. The lock is
+    // taken before the mark is stored, so a mark without a held lock is always a leftover.
+    // Without Web Locks there is no shared mark: a mark nobody can prove alive would block
+    // every tab after a reload, so only this tab stops.
+    const hold = this.deps.signOutHold;
+    if (!this.signOut && hold) {
+      const token = this.deps.newId();
+      let release: (() => void) | null = null;
+      try {
+        release = await hold.hold(token);
+        await this.deps.store.addSigningOut(token);
+        if (this.closed) {
+          // The engine closed meanwhile (signed out or another user): leave nothing behind.
+          await this.deps.store.removeSigningOut([token]);
+          throw new SyncError('closed');
+        }
+      } catch (error) {
+        // Nothing is half done: sign-out did not start, and she can try again.
+        release?.();
+        this.resume('signing-out');
+        throw error;
+      }
+      this.signOut = { token, release };
+    }
+    while (this.running || this.writes.size > 0) {
+      await Promise.allSettled([this.running, ...this.writes]);
+    }
+    // Wait for a send another tab may have under way, then read what is left.
+    await this.deps.sendLock?.(async () => undefined, true);
+    await this.reload();
+    this.loaded = true;
+    this.emit();
+    return this.pendingSummary();
+  }
+
+  /** She chose not to sign out: changes are accepted and sent again, in every tab. */
+  cancelSignOut(): Promise<void> {
+    return this.oneAtATime(async () => {
+      const own = this.signOut;
+      if (own) {
+        // Only this sign-out's mark: another tab that is signing out keeps its own.
+        await this.deps.store.removeSigningOut([own.token]);
+        own.release();
+        this.signOut = null;
+      }
+      this.resume('signing-out');
+    });
+  }
+
+  private oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.signOutChain.then(fn, fn);
+    this.signOutChain = run.catch(() => undefined);
+    return run;
   }
 
   /** The session changed (new TOTP, sign-in, refresh): try again what the server refused. */
@@ -292,6 +467,7 @@ export class SyncEngine {
   /** The network is back: retry now what was waiting for it. */
   kick(): void {
     const now = this.deps.now();
+    // Only the time of the next try changes, in memory: nothing is written.
     this.entries = this.entries.map((e) =>
       e.state === 'pending' && e.nextAttemptAt > now ? { ...e, nextAttemptAt: now } : e,
     );
@@ -306,10 +482,19 @@ export class SyncEngine {
     }
     this.running = (async () => {
       try {
-        do {
-          this.again = false;
-          await this.drain();
-        } while (this.again && !this.closed);
+        const work = async () => {
+          do {
+            this.again = false;
+            await this.drain();
+          } while (this.again && !this.closed);
+        };
+        const lock = this.deps.sendLock;
+        if (lock && !(await lock(work, false))) {
+          // Another tab of this user is sending this outbox: try again in a moment.
+          this.schedule(LOCK_RETRY_MS);
+        } else if (!lock) {
+          await work();
+        }
       } finally {
         this.running = null;
       }
@@ -321,6 +506,14 @@ export class SyncEngine {
     this.closed = true;
     this.cancelTimer?.();
     this.cancelTimer = null;
+    // Signed out (or the user changed): the mark is removed now if it can be, and its lock is
+    // released, so any tab that still finds it removes it.
+    const own = this.signOut;
+    this.signOut = null;
+    if (own) {
+      void this.deps.store.removeSigningOut([own.token]).catch(() => undefined);
+      own.release();
+    }
     this.deps.store.close();
   }
 
@@ -355,12 +548,46 @@ export class SyncEngine {
         return;
       }
       this.setGatePause(null);
+      // A pause (sign-out, lock) or a new user may have come while the gate was checked.
+      if (!this.canSend()) {
+        break;
+      }
+      if (await this.otherSignOut()) {
+        // Another tab is signing out: wait until it signs out or she cancels.
+        this.schedule(LOCK_RETRY_MS);
+        return;
+      }
+      this.refused = false;
       await this.send(next);
+      if (this.refused) {
+        // What the store holds changed under this send: read it again later, not in a loop.
+        this.again = false;
+        this.schedule(LOCK_RETRY_MS);
+        this.emit();
+        return;
+      }
     }
     this.emit();
   }
 
-  /** An earlier entry for the same row, or for the day of a section or symptom, goes first. */
+  /** Nothing is paused and the session is still the one of this outbox's owner. */
+  private canSend(): boolean {
+    if (this.closed || this.pauses.size > 0 || this.held) {
+      return false;
+    }
+    const current = this.deps.currentUserId?.();
+    if (current !== undefined && current !== this.userId) {
+      this.hold('needs-sign-in');
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * An earlier entry for the same row, or for the day of a section or symptom, goes first. A
+   * day is not deleted before earlier changes to its sections and symptoms: the delete would
+   * take them with it.
+   */
   private isBlocked(entry: OutboxEntry, index: number): boolean {
     for (let i = 0; i < index; i++) {
       const earlier = this.entries[i];
@@ -370,6 +597,9 @@ export class SyncEngine {
       if (entry.dayId && earlier.table === 'diary_day' && earlier.rowId === entry.dayId) {
         return true;
       }
+      if (entry.table === 'diary_day' && entry.kind === 'delete' && earlier.dayId === entry.rowId) {
+        return true;
+      }
     }
     return false;
   }
@@ -377,12 +607,7 @@ export class SyncEngine {
   private async send(entry: OutboxEntry): Promise<void> {
     const { transport } = this.deps;
     if (entry.kind === 'insert') {
-      const result = await transport.insert(entry.table, entry.payload ?? {});
-      if (result.ok) {
-        await this.confirm(entry, result.value, null);
-      } else {
-        await this.onError(entry, result.error);
-      }
+      await this.sendInsert(entry);
       return;
     }
     const base = entry.baseVersion ?? 1;
@@ -397,58 +622,136 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * A direct insert. For a section or symptom the day is read before and after: only when it
+   * moved by exactly one version did this insert alone change it, and only then are the
+   * changes queued on the day moved to the new version.
+   */
+  private async sendInsert(entry: OutboxEntry): Promise<void> {
+    const { transport } = this.deps;
+    let dayBefore: number | null = null;
+    if (entry.dayId) {
+      const day = await transport.readById('diary_day', entry.dayId);
+      if (!day.ok) {
+        await this.onError(entry, day.error, 'read');
+        return;
+      }
+      dayBefore = versionOf(day.value);
+      if (!this.canSend()) {
+        return;
+      }
+    }
+    const result = await transport.insert(entry.table, entry.payload ?? {});
+    if (!result.ok) {
+      await this.onError(entry, result.error);
+      return;
+    }
+    let row = result.value;
+    if (!row) {
+      // Stored, but the answer has no row: read it before saying so.
+      const read = await transport.readById(entry.table, entry.rowId);
+      if (!read.ok) {
+        await this.onError(entry, read.error, 'read');
+        return;
+      }
+      row = read.value;
+    }
+    if (!row || !holdsInsert(entry.payload, row)) {
+      await this.toConflict(entry, 'changed', row);
+      return;
+    }
+    await this.confirmInsert(entry, row, dayBefore);
+  }
+
   private async onResponse(entry: OutboxEntry, response: WriteResponse): Promise<void> {
     switch (response.status) {
       case 'saved':
-      case 'applied':
-        await this.confirm(entry, response.row, response.parent);
-        return;
       case 'deleted':
-      case 'gone':
-        await this.confirm(entry, null, response.parent);
+        // This call made the change: the versions in the answer are its own.
+        await this.confirm(entry, response.status === 'saved' ? response.row : null, {
+          row: true,
+          parent: response.parent,
+        });
         return;
+      case 'applied': {
+        // A retry of a change already made. The row is how it is now, possibly changed since by
+        // another device, so its version says who changed it only if it is exactly one ahead.
+        const version = versionOf(response.row);
+        const own = version !== null && version === (entry.baseVersion ?? 0) + 1;
+        await this.confirm(entry, response.row, { row: own, parent: null });
+        return;
+      }
       case 'conflict':
         await this.toConflict(entry, 'changed', response.row);
         return;
+      case 'gone':
       case 'not_found': {
-        // The server cannot tell a deleted row from one hidden by an old TOTP: check first.
+        // Before the server refused sessions without a recent TOTP (42501), a hidden row looked
+        // the same as a deleted one. Check the session before trusting the answer.
         const gate = await this.deps.gate.check();
         if (gate !== 'ready') {
           this.hold(gate);
           return;
         }
-        await this.toConflict(entry, 'deleted', null);
+        if (response.status === 'gone') {
+          await this.confirm(entry, null, { row: false, parent: null });
+        } else {
+          await this.toConflict(entry, 'deleted', null);
+        }
         return;
       }
     }
   }
 
-  private async onError(entry: OutboxEntry, error: TransportError): Promise<void> {
-    const action = classifyError(error, entry.kind, entry.table);
+  /**
+   * A failed request: the write itself, or a read made to understand its answer (kind 'read').
+   * Both go through the same rules, so a 401 or 42501 on a read pauses like on a write.
+   */
+  private async onError(
+    entry: OutboxEntry,
+    error: TransportError,
+    request: 'write' | 'read' = 'write',
+  ): Promise<void> {
+    const action = classifyError(error, request === 'read' ? 'save' : entry.kind, entry.table);
     const code = error.code ?? String(error.httpStatus);
     switch (action.kind) {
       case 'retry':
         await this.backoff(entry, code);
         return;
-      case 'retry-limited':
-        if (entry.attempts + 1 >= MISSING_DAY_ATTEMPTS) {
+      case 'retry-limited': {
+        // Counted apart from network failures, so those do not use up the tries for the day.
+        const missingDayAttempts = entry.missingDayAttempts + 1;
+        if (missingDayAttempts >= MISSING_DAY_ATTEMPTS) {
           await this.update(entry, {
             state: 'failed',
             attempts: entry.attempts + 1,
+            missingDayAttempts,
             lastError: code,
           });
         } else {
-          await this.backoff(entry, code);
+          await this.backoff(entry, code, { missingDayAttempts });
         }
         return;
+      }
+      case 'pause-sign-in':
+        await this.update(entry, { lastError: code });
+        this.hold('needs-sign-in');
+        return;
       case 'refresh': {
-        const firstTime = !this.refreshed.has(entry.opId);
-        this.refreshed.add(entry.opId);
-        const gate = await this.deps.gate.refresh();
-        if (gate === 'ready' && firstTime) {
+        const now = this.deps.now();
+        if (entry.refreshedAt !== null && now - entry.refreshedAt < REFRESH_WINDOW_MS) {
+          // Refreshed for this entry already (here or in another tab) and still refused.
+          this.hold('needs-sign-in');
           return;
         }
-        this.hold(gate === 'ready' ? 'needs-sign-in' : gate);
+        // Stored first, so another tab or a reload does not refresh again for it.
+        if (!(await this.update(entry, { refreshedAt: now }))) {
+          return;
+        }
+        const gate = await this.deps.gate.refresh();
+        if (gate !== 'ready') {
+          this.hold(gate);
+        }
         return;
       }
       case 'pause-totp': {
@@ -471,12 +774,30 @@ export class SyncEngine {
     const { transport } = this.deps;
     const byId = await transport.readById(entry.table, entry.rowId);
     if (!byId.ok) {
-      await this.backoff(entry, byId.error.code ?? String(byId.error.httpStatus));
+      await this.onError(entry, byId.error, 'read');
       return;
     }
-    if (byId.value) {
-      // The first attempt was applied and its answer was lost.
-      await this.confirm(entry, byId.value, null);
+    const existing = byId.value;
+    if (existing) {
+      // A row with this id: confirmed only when the row as it was inserted holds what was
+      // sent. The history keeps the row before every change of its data (a version bump alone
+      // is not recorded), so the inserted row is the oldest entry there, or the row itself if
+      // its data never changed. Otherwise it is a conflict with the server row. Nothing is
+      // rebased.
+      let inserted: JsonObject = existing;
+      if (versionOf(existing) !== 1) {
+        const history = await transport.readInsertedRow(entry.table, entry.rowId);
+        if (!history.ok) {
+          await this.onError(entry, history.error, 'read');
+          return;
+        }
+        inserted = history.value ?? existing;
+      }
+      if (!holdsInsert(entry.payload, inserted)) {
+        await this.toConflict(entry, 'changed', existing);
+        return;
+      }
+      await this.confirmInsert(entry, existing, null);
       return;
     }
     if (isDeletedIdError(error)) {
@@ -486,45 +807,71 @@ export class SyncEngine {
     const columns = NATURAL_KEYS[entry.table];
     let serverRow: JsonObject | null = null;
     if (columns && entry.payload) {
+      const defaults = NATURAL_KEY_DEFAULTS[entry.table] ?? {};
       const key: JsonObject = {};
       for (const column of columns) {
-        key[column] = entry.payload[column] ?? null;
+        key[column] = entry.payload[column] ?? defaults[column] ?? null;
       }
-      const byKey = await transport.readByKey(entry.table, key);
-      if (!byKey.ok) {
-        await this.backoff(entry, byKey.error.code ?? String(byKey.error.httpStatus));
-        return;
+      if (naturalKeyApplies(entry.table, key)) {
+        const byKey = await transport.readByKey(entry.table, key);
+        if (!byKey.ok) {
+          await this.onError(entry, byKey.error, 'read');
+          return;
+        }
+        serverRow = byKey.value;
       }
-      serverRow = byKey.value;
     }
     await this.toConflict(entry, 'duplicate', serverRow);
   }
 
   /**
-   * The server confirmed the entry. What this device queued on top of it is rebased: an entry
-   * for the same row, or for its day, whose base is exactly one version behind gets the new
-   * version. An entry further behind is left alone: another device changed the row.
+   * The server confirmed a save or a delete. What this device queued on top of it is rebased
+   * only from versions this very change produced: the row's when own.row, and the day's from
+   * the parent of the same answer. A version read later, or one further ahead, may hold
+   * another device's change, so the entries stay on their base and the server reports the
+   * conflict.
    */
   private async confirm(
     entry: OutboxEntry,
     row: JsonObject | null,
-    parent: ParentRef | null,
+    own: { readonly row: boolean; readonly parent: ParentRef | null },
   ): Promise<void> {
-    await this.remove(entry);
+    if (!(await this.remove(entry))) {
+      return;
+    }
     const version = versionOf(row);
-    if (version !== null) {
+    if (own.row && version !== null) {
       await this.rebase(entry.table, entry.rowId, version);
     }
-    let dayVersion = parent?.version ?? null;
-    if (dayVersion === null && entry.dayId && entry.kind === 'insert') {
-      // A direct insert of a section or symptom bumps its day, but the answer does not say so.
+    if (own.parent) {
+      await this.rebase('diary_day', own.parent.id, own.parent.version);
+    }
+    this.announce(entry, row);
+  }
+
+  /**
+   * The server holds the inserted row. Nothing is rebased on the row: an insert makes version
+   * 1, which is what changes queued on it were made on. The day of a section or symptom is
+   * rebased only when it was read just before (dayBefore) and is now exactly one ahead.
+   */
+  private async confirmInsert(
+    entry: OutboxEntry,
+    row: JsonObject,
+    dayBefore: number | null,
+  ): Promise<void> {
+    if (!(await this.remove(entry))) {
+      return;
+    }
+    if (entry.dayId && dayBefore !== null) {
       const day = await this.deps.transport.readById('diary_day', entry.dayId);
-      dayVersion = day.ok ? versionOf(day.value) : null;
+      if (day.ok && versionOf(day.value) === dayBefore + 1) {
+        await this.rebase('diary_day', entry.dayId, dayBefore + 1);
+      }
     }
-    const dayId = parent?.id ?? entry.dayId;
-    if (dayVersion !== null && dayId) {
-      await this.rebase('diary_day', dayId, dayVersion);
-    }
+    this.announce(entry, row);
+  }
+
+  private announce(entry: OutboxEntry, row: JsonObject | null): void {
     const change: ConfirmedChange = { table: entry.table, rowId: entry.rowId, row };
     for (const listener of this.confirmedListeners) {
       listener(change);
@@ -557,9 +904,14 @@ export class SyncEngine {
     });
   }
 
-  private async backoff(entry: OutboxEntry, code: string): Promise<void> {
+  private async backoff(
+    entry: OutboxEntry,
+    code: string,
+    patch: Partial<OutboxEntry> = {},
+  ): Promise<void> {
     const attempts = entry.attempts + 1;
     await this.update(entry, {
+      ...patch,
       attempts,
       lastError: code,
       nextAttemptAt: this.deps.now() + backoffMs(attempts, this.deps.random),
@@ -579,11 +931,12 @@ export class SyncEngine {
     if (this.closed) {
       throw new SyncError('closed');
     }
+    if (this.signingOut) {
+      throw new SyncError('signing-out');
+    }
     const now = this.deps.now();
-    this.seq += 1;
-    const entry: OutboxEntry = {
+    const write = this.addEntry({
       opId: this.deps.newId(),
-      seq: this.seq,
       userId: this.userId,
       kind,
       table,
@@ -593,33 +946,67 @@ export class SyncEngine {
       dayId,
       createdAt: now,
       attempts: 0,
+      missingDayAttempts: 0,
+      refreshedAt: null,
       nextAttemptAt: now,
       state: 'pending',
       lastError: null,
       conflict: null,
-    };
-    await this.deps.store.put(entry);
-    this.entries = [...this.entries, entry];
+    });
+    // Until it is on the device, nothing may say that everything is saved.
+    this.writes.add(write);
+    this.emit();
+    let entry: OutboxEntry;
+    try {
+      entry = await write;
+    } finally {
+      this.writes.delete(write);
+    }
+    if (!this.entries.some((e) => e.opId === entry.opId)) {
+      this.entries = [...this.entries, entry].sort((a, b) => a.seq - b.seq);
+    }
     this.emit();
     this.entryChanged(table);
     void this.flush();
     return entry.opId;
   }
 
-  private async update(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<void> {
-    const next: OutboxEntry = { ...entry, ...patch };
-    await this.deps.store.put(next);
-    this.entries = this.entries.map((e) => (e.opId === entry.opId ? next : e));
-    this.emit();
-    this.entryChanged(entry.table);
+  private replaceWrite(entry: OutboxEntry, patch: Partial<OutboxEntry>): OutboxWrite {
+    return { op: 'replace', entry: { ...entry, ...patch }, expectedRev: entry.rev };
   }
 
-  private async remove(entry: OutboxEntry): Promise<void> {
-    await this.deps.store.delete(entry.opId);
-    this.entries = this.entries.filter((e) => e.opId !== entry.opId);
-    this.refreshed.delete(entry.opId);
+  /**
+   * Stores a change to an entry, only if no other tab changed it since it was read. Returns
+   * false when it did not: then what the store holds is read again and nothing else is done.
+   */
+  private async update(entry: OutboxEntry, patch: Partial<OutboxEntry>): Promise<boolean> {
+    const stored = await this.deps.store.commit([this.replaceWrite(entry, patch)]);
+    if (stored) {
+      const next: OutboxEntry = { ...entry, ...patch, rev: entry.rev + 1 };
+      this.entries = this.entries.map((e) => (e.opId === entry.opId ? next : e));
+    } else {
+      this.refused = true;
+      await this.reload();
+    }
     this.emit();
     this.entryChanged(entry.table);
+    return stored;
+  }
+
+  /** Removes a confirmed entry, only if no other tab changed or removed it first. */
+  private async remove(entry: OutboxEntry): Promise<boolean> {
+    const stored = await this.deps.store.commit([
+      { op: 'remove', opId: entry.opId, expectedRev: entry.rev },
+    ]);
+    if (stored) {
+      this.entries = this.entries.filter((e) => e.opId !== entry.opId);
+    } else {
+      this.refused = true;
+      await this.reload();
+    }
+    this.emit();
+    this.entryChanged(entry.table);
+    return stored;
   }
 
   /** The store is the source of truth: another tab may have added or confirmed entries. */
@@ -630,10 +1017,66 @@ export class SyncEngine {
     const local = new Map(this.entries.map((e) => [e.opId, e]));
     this.entries = mine.map((e) => {
       const known = local.get(e.opId);
-      return known && known.nextAttemptAt < e.nextAttemptAt && known.attempts === e.attempts
+      return known && known.nextAttemptAt < e.nextAttemptAt && known.rev === e.rev
         ? { ...e, nextAttemptAt: known.nextAttemptAt }
         : e;
     });
+  }
+
+  private async refuseWhileSigningOut(): Promise<void> {
+    if (this.signingOut || (await this.otherSignOut())) {
+      throw new SyncError('signing-out');
+    }
+  }
+
+  /**
+   * Whether a sign-out of another tab is under way. Marks whose lock nobody holds (a tab that
+   * reloaded, closed or finished signing out) are removed here.
+   */
+  private async otherSignOut(): Promise<boolean> {
+    const tokens = await this.deps.store.signingOutTokens();
+    if (tokens.length === 0) {
+      return false;
+    }
+    // Without Web Locks no tab stores a mark, so any mark found is left from an older version.
+    const hold = this.deps.signOutHold;
+    const held = new Set(hold ? await hold.held(tokens) : []);
+    const stale = tokens.filter((t) => !held.has(t) && t !== this.signOut?.token);
+    if (stale.length > 0) {
+      await this.deps.store.removeSigningOut(stale);
+    }
+    return tokens.length > stale.length;
+  }
+
+  /** Stores a new entry; a leftover sign-out mark is removed and the write tried once more. */
+  private async addEntry(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    try {
+      return await this.deps.store.add(entry);
+    } catch (error) {
+      if (
+        !(error instanceof SyncError) ||
+        error.code !== 'signing-out' ||
+        this.signingOut ||
+        (await this.otherSignOut())
+      ) {
+        throw error;
+      }
+      return this.deps.store.add(entry);
+    }
+  }
+
+  /**
+   * The conflict she answers, read again from the device. Refused if it is not the one she was
+   * shown: another tab resolved it, or it became a new conflict on a newer server version.
+   */
+  private async choiceEntry(opId: string, rev: number): Promise<OutboxEntry> {
+    await this.refuseWhileSigningOut();
+    await this.reload();
+    const entry = this.conflictEntry(opId);
+    if (entry.rev !== rev) {
+      throw new SyncError('conflict-changed');
+    }
+    return entry;
   }
 
   private conflictEntry(opId: string): OutboxEntry {

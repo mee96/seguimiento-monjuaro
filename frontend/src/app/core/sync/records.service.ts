@@ -81,8 +81,10 @@ export class RecordsService implements OnDestroy {
     let problem = problemFor(state);
     let fromServer = false;
     let serverRows: JsonObject[] = [];
-    if (problem === null) {
-      const result = await this.transport.list(table, filter);
+    if (problem === null && userAtStart) {
+      // Read as the outbox owner only: a sign-in of someone else meanwhile gets 'wrong-user'.
+      const transport = this.transport.forOwner?.(userAtStart) ?? this.transport;
+      const result = await transport.list(table, filter);
       if (result.ok) {
         serverRows = result.value;
         fromServer = true;

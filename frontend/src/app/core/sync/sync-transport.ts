@@ -15,12 +15,13 @@ export interface WriteResponse {
 
 /**
  * A failed request. httpStatus 0 means no answer (no network, timeout). code is the SQLSTATE
- * or PostgREST code. message is only read to tell the 23505 causes apart: never log or store it.
+ * or PostgREST code. The server's message is never kept, because it can quote a value: the
+ * transport only says whether it was the "id belongs to a deleted row" 23505.
  */
 export interface TransportError {
   readonly httpStatus: number;
   readonly code: string | null;
-  readonly message: string | null;
+  readonly deletedId?: boolean;
 }
 
 export type TransportResult<T> =
@@ -45,8 +46,22 @@ export interface SyncTransport {
   ): Promise<TransportResult<WriteResponse>>;
   /** The row with this id, or null when none is visible. */
   readById(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
-  /** Every visible row matching every column of filter, oldest first. */
+  /**
+   * A transport that only sends as this user, or fails with code 'wrong-user'. Optional: a
+   * transport without it (the test fake) sends as whoever it is.
+   */
+  forOwner?(userId: string): SyncTransport;
+  /**
+   * The oldest row the history (change_log_view) keeps for this id, that is the row as it
+   * was before its first change of data, or null when its data never changed.
+   */
+  readInsertedRow(table: SyncTable, id: string): Promise<TransportResult<JsonObject | null>>;
+  /** Every visible row matching every column of filter, oldest first, all pages. */
   list(table: SyncTable, filter: JsonObject): Promise<TransportResult<JsonObject[]>>;
-  /** The row matching every column of key, or null. */
+  /**
+   * The row matching every column of key, or null. Only id columns go to the server; the other
+   * columns (a symptom, a body zone, a date) are compared on the device, so they never appear
+   * in a URL or a request log.
+   */
   readByKey(table: SyncTable, key: JsonObject): Promise<TransportResult<JsonObject | null>>;
 }
