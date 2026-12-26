@@ -31,12 +31,14 @@ export interface CalendarCell {
         [class.muted]="cell.mutedBorder"
         [class.today]="cell.today"
         [style.border-style]="cell.border"
-        [attr.aria-label]="cell.name"
+        [attr.aria-label]="
+          cell.mark ? cell.name + ', ' + +cell.day.slice(-2) + ' ' + cell.mark : cell.name
+        "
         [attr.aria-pressed]="selected() === cell.day"
         (click)="choose.emit(cell.day)"
       >
         <span>{{ +cell.day.slice(-2) }}</span><span class="full">{{ cell.name }}</span
-        ><b>{{ cell.mark }}</b>
+        ><b>{{ cell.mark ? ' ' + cell.mark : '' }}</b>
         @if (cell.badge; as icon) {
           <app-icon [name]="icon" />
         }
