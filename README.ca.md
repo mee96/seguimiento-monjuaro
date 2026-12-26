@@ -43,7 +43,7 @@ Dissenyada com a PWA en **Angular** sobre **Supabase** (Postgres, Auth amb TOTP 
 | Àrea | Estat |
 | :--- | :--- |
 | Estructura del repositori, labels, milestones | ✅ Fet |
-| CI | ✅ Frontend: lint, compilació i proves. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
+| CI | ✅ Frontend: lint, compilació, proves unitàries, i proves en navegador i d'accessibilitat a Chromium i WebKit amb un accés simulat. Base de dades: proves de Supabase local. ⚠️ Jobs: només estructural, els seus passos s'ometen fins que existeixi `jobs/requirements.txt` |
 | Base del frontend | 🧪 App Angular amb la base visual, navegació adaptable, pantalles d'accés, i les pantalles d'Inici, del diari (setmana i mes), d'injecció, de la pauta i les seves dates previstes, del calendari del tractament, de pes i de mesures amb dades d'exemple. Es pot instal·lar i s'obre sense connexió. Encara sense gràfiques, dades desades ni publicació ([#6](../../issues/6)) |
 | Privacy guard (fitxers + secrets) | ✅ Fet |
 | Base de dades, RLS i polítiques `aal2` | ✅ Esquema del lliurament 1 aplicat al projecte real (23 des 2026), provat a `supabase/` amb dades sintètiques. Encara sense dades reals: abans van la resta de proves de seguretat ([#3](../../issues/3), [#5](../../issues/5)) |

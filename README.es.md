@@ -43,7 +43,7 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 | Área | Estado |
 | :--- | :--- |
 | Estructura del repositorio, labels, milestones | ✅ Hecho |
-| CI | ✅ Frontend: lint, compilación y pruebas. Base de datos: pruebas de Supabase local. ⚠️ Jobs: solo estructural, sus pasos se omiten hasta que exista `jobs/requirements.txt` |
+| CI | ✅ Frontend: lint, compilación, pruebas unitarias, y pruebas en navegador y de accesibilidad en Chromium y WebKit con un acceso simulado. Base de datos: pruebas de Supabase local. ⚠️ Jobs: solo estructural, sus pasos se omiten hasta que exista `jobs/requirements.txt` |
 | Base del frontend | 🧪 App Angular con la base visual, navegación adaptable, pantallas de acceso, y las pantallas de Inicio, del diario (semana y mes), de inyección, de la pauta y sus fechas previstas, del calendario del tratamiento, de peso y de medidas con datos de ejemplo. Se puede instalar y abre sin conexión. Todavía sin gráficas, datos guardados ni publicación ([#6](../../issues/6)) |
 | Privacy guard (archivos + secretos) | ✅ Hecho |
 | Base de datos, RLS y políticas `aal2` | ✅ Esquema de la entrega 1 aplicado al proyecto real (23 dic 2026), probado en `supabase/` con datos sintéticos. Aún sin datos reales: antes van el resto de pruebas de seguridad ([#3](../../issues/3), [#5](../../issues/5)) |
