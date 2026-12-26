@@ -84,3 +84,6 @@ summary {
 details section {
   padding-block: var(--space-10);
 }
+.full {
+  grid-column: 1 / -1;
+}

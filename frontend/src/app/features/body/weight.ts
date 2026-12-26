@@ -168,3 +168,8 @@ export function validate(d: Draft, rows: Reading[], zone: string, now: Date, id:
   }
   return { errors, reading };
 }
+
+export function weightDifference(latest: Reading, base: Reading) {
+  const delta = Math.round(latest.weightKg * 100) - Math.round(base.weightKg * 100);
+  return (delta < 0 ? '−' : delta > 0 ? '+' : '') + kg(Math.abs(delta) / 100);
+}

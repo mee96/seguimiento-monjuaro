@@ -30,7 +30,7 @@
   </div>
   <div class="grid">
     @for (z of zones; track z.id) {
-      <section class="card">
+      <section class="card" [class.full]="z.id === 'hip'">
         <h3>{{ z.name }}</h3>
         @if (z.latest) {
           <strong>{{ cm(z.latest.valueCm) }} el {{ label(z.latest.measuredOn) }}</strong>

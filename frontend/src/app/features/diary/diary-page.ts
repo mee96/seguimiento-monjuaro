@@ -4,7 +4,6 @@ import {
   computed,
   ElementRef,
   inject,
-  InjectionToken,
   Injector,
   signal,
 } from '@angular/core';
@@ -12,17 +11,13 @@ import { ScreenHeader } from '../../shared/screen-header';
 import { RecordStatus } from '../../shared/record-status';
 import { dateLabel, shift, TODAY } from './dates';
 import { dayInfo, type Entry, type Section, sections } from './diary';
-import { examples } from './example-data';
+import { ENTRIES } from './entries';
 import { DiaryMonth } from './diary-month';
 import { difference } from '../treatment/dates';
 import { WeekStrip } from './week-strip';
 import { SectionTile } from './section-tile';
 import { SectionEditor } from './section-editor';
 
-// Keep edits across route changes for the lifetime of this app.
-const ENTRIES = new InjectionToken('Diary entries', {
-  factory: () => signal(examples(inject(TODAY)())),
-});
 @Component({
   selector: 'app-diary-page',
   imports: [DiaryMonth, ScreenHeader, RecordStatus, WeekStrip, SectionTile, SectionEditor],

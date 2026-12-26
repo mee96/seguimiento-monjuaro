@@ -1,0 +1,138 @@
+<app-screen-header heading="Inicio" texture="gradient" [moving]="true">
+  <p>{{ fullDate(today) }}</p>
+  <small>Datos de ejemplo</small>
+  <div class="overview">
+    <div>
+      @if (schedule.first; as first) {
+        <b class="number">Día {{ first.count }}</b>
+        <p>desde tu primera inyección registrada, el {{ label(first.day) }}</p>
+      } @else {
+        <p>Todavía no hay ninguna inyección registrada.</p>
+      }
+    </div>
+    <div class="plan">
+      @if (schedule.next; as next) {
+        <p>
+          Próxima fecha prevista: <b>{{ fullDate(next.day) }}</b>
+        </p>
+        <p>
+          @switch (next.remaining) {
+            @case (0) {
+              Es hoy.
+            }
+            @case (1) {
+              Es mañana.
+            }
+            @default {
+              Faltan {{ next.remaining }} días.
+            }
+          }
+        </p>
+      } @else {
+        <p>No hay próximas fechas previstas.</p>
+      }
+      <a class="lime" routerLink="/registrar/inyeccion">Registrar inyección</a>
+      @if (schedule.past) {
+        <a routerLink="/tratamiento">{{
+          schedule.past === 1
+            ? '1 fecha prevista sin registrar'
+            : schedule.past + ' fechas previstas sin registrar'
+        }}</a>
+      }
+    </div>
+  </div>
+</app-screen-header>
+<div class="content">
+  @if (factors.hasValue() && factors.value().length === 1) {
+    <section class="card full">
+      <h2>Falta tu segundo código</h2>
+      <p>Sin él, si pierdes el primero no podrás entrar.</p>
+      <a routerLink="/acceso">Dar de alta el segundo código</a>
+    </section>
+  }
+  <section class="card">
+    <h2>Diario de hoy</h2>
+    <div class="progress">
+      <span aria-hidden="true" [style.--fill]="(count / total) * 100 + '%'"
+        >{{ count || '–' }}/{{ total }}</span
+      >
+      <p>{{ count ? count + ' de ' + total + ' apartados registrados' : 'Sin registrar' }}</p>
+    </div>
+    <a routerLink="/diario">Abrir el diario</a>
+  </section>
+  <section class="card">
+    <h2>Medidas de este mes</h2>
+    <div class="progress">
+      <span aria-hidden="true" [style.--fill]="(measures.count / areas) * 100 + '%'"
+        >{{ measures.count || '–' }}/{{ areas }}</span
+      >
+      <p>
+        {{
+          measures.count
+            ? measures.count + ' de ' + areas + ' zonas medidas en ' + month
+            : 'Ninguna zona medida en ' + month
+        }}
+      </p>
+    </div>
+    <a routerLink="/registrar/medidas">Registrar medidas</a>
+  </section>
+  <section class="card">
+    <h2>Último peso</h2>
+    @if (weight) {
+      <b class="number">{{ kg(weight.latest.weightKg) }}</b>
+      <p>{{ dateOf(weight.latest, zone) }}</p>
+      @if (weight.comparison; as comparison) {
+        <p>
+          Diferencia calculada frente a la línea base del {{ dateOf(comparison.base, zone) }}:
+          {{ comparison.delta }}
+        </p>
+      }
+    } @else {
+      <p>Sin registrar</p>
+    }
+    <a routerLink="/registrar/peso">Registrar peso</a>
+  </section>
+  <section class="card">
+    <h2>Últimas medidas</h2>
+    @if (measures.day) {
+      <p>{{ label(measures.day) }}</p>
+      @for (z of measures.latest; track z.id) {
+        @if (z.latest) {
+          <div>
+            <b>{{ z.name }} · {{ cm(z.latest.valueCm) }}</b>
+            @if (z.base && z.latest !== z.base) {
+              <p>
+                Diferencia calculada frente a la línea base del {{ label(z.base.measuredOn) }}:
+                {{ change(z.latest, z.base) }}
+              </p>
+            }
+          </div>
+        }
+      }
+      @if (measures.more) {
+        <p>Y {{ measures.more }} {{ measures.more === 1 ? 'zona' : 'zonas' }} más.</p>
+      }
+    } @else {
+      <p>Sin registrar</p>
+    }
+    <a routerLink="/cuerpo">Ver todas en Cuerpo</a>
+  </section>
+  <section class="card full">
+    <h2>Diario, últimos 7 días</h2>
+    <div class="week">
+      @for (d of days; track d.day) {
+        <div>
+          <span class="sr"
+            >{{ fullDate(d.day) }}:
+            {{ d.count ? d.count + ' de ' + total + ' apartados' : 'Sin registrar' }}</span
+          >
+          <div aria-hidden="true">
+            {{ shortDay(d.day) }}<b>{{ d.count || '–' }}</b>
+          </div>
+        </div>
+      }
+    </div>
+    <p>Apartados registrados cada día, de {{ total }}.</p>
+  </section>
+  <app-sign-out class="full">Cerrar sesión</app-sign-out>
+</div>

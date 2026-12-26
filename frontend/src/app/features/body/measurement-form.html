@@ -36,7 +36,7 @@
     <p class="full" id="empty" role="alert" tabindex="-1">{{ errors().empty }}</p>
   }
   @for (z of cards(); track z.id) {
-    <section class="card">
+    <section class="card" [class.full]="z.id === 'hip'">
       <h2>{{ z.name }}</h2>
       <p [id]="z.id + '-guide'">{{ z.guide }}</p>
       @if (z.existing && !z.entry?.correction) {

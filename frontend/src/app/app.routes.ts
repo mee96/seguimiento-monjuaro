@@ -54,7 +54,7 @@ export const routes: Routes = [
     loadComponent: () => {
       switch (path) {
         case '':
-          return import('./features/home').then((m) => m.Home);
+          return import('./features/home/home').then((m) => m.Home);
         case 'diario':
           return import('./features/diary/diary-page').then((m) => m.DiaryPage);
         case 'registrar':
