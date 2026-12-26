@@ -1,5 +1,5 @@
 import { backoffMs, classifyError, isDeletedIdError, MISSING_DAY_ATTEMPTS } from './classify';
-import { OutboxStore, OutboxWrite } from './outbox-store';
+import { NewOutboxEntry, OutboxStore, OutboxWrite } from './outbox-store';
 import { ParentRef, SyncTransport, TransportError, WriteResponse } from './sync-transport';
 import {
   ConfirmedChange,
@@ -49,6 +49,19 @@ export interface SyncEngineDeps {
    * only sender.
    */
   readonly sendLock?: (fn: () => Promise<void>, wait: boolean) => Promise<boolean>;
+  /**
+   * Holds a lock for one sign-out while it is under way, released when it ends, when the
+   * engine closes or when the tab goes away. A sign-out mark whose lock nobody holds is left
+   * over from a tab that reloaded or closed, and is removed. Without it, every mark counts.
+   */
+  readonly signOutHold?: SignOutHold;
+}
+
+export interface SignOutHold {
+  /** Resolves once the lock for this token is held, with the function that releases it. */
+  hold(token: string): Promise<() => void>;
+  /** The tokens among these whose lock is held now, by any tab. */
+  held(tokens: readonly string[]): Promise<string[]>;
 }
 
 /** How long a tab waits before trying again when another tab is sending. */
@@ -116,6 +129,8 @@ export class SyncEngine {
   private readonly writes = new Set<Promise<unknown>>();
   /** Sign-out has begun: no new entry is accepted until it is cancelled. */
   private signingOut = false;
+  /** This engine's own sign-out mark and the release of its lock. */
+  private signOut: { token: string; release: () => void } | null = null;
   /** A write about the entry just sent was refused by the store (another tab, sign-out). */
   private refused = false;
   private running: Promise<void> | null = null;
@@ -348,7 +363,7 @@ export class SyncEngine {
         state: 'pending',
         attempts: 0,
         missingDayAttempts: 0,
-        refreshedAt: null,
+        // refreshedAt stays: a manual retry is no reason to refresh the session again early.
         nextAttemptAt: this.deps.now(),
         lastError: null,
       });
@@ -379,8 +394,14 @@ export class SyncEngine {
   async beginSignOut(): Promise<PendingSummaryItem[]> {
     this.signingOut = true;
     this.pause('signing-out');
-    // Shared by every tab: from here no tab can add, confirm or resolve an entry.
-    await this.deps.store.setSigningOut(true);
+    // Shared by every tab: from here no tab can add, confirm or resolve an entry. The lock is
+    // taken before the mark is stored, so a mark without a held lock is always a leftover.
+    if (!this.signOut) {
+      const token = this.deps.newId();
+      const release = (await this.deps.signOutHold?.hold(token)) ?? (() => undefined);
+      this.signOut = { token, release };
+      await this.deps.store.addSigningOut(token);
+    }
     while (this.running || this.writes.size > 0) {
       await Promise.allSettled([this.running, ...this.writes]);
     }
@@ -394,7 +415,13 @@ export class SyncEngine {
 
   /** She chose not to sign out: changes are accepted and sent again, in every tab. */
   async cancelSignOut(): Promise<void> {
-    await this.deps.store.setSigningOut(false);
+    const own = this.signOut;
+    if (own) {
+      // Only this sign-out's mark: another tab that is signing out keeps its own.
+      await this.deps.store.removeSigningOut([own.token]);
+      own.release();
+      this.signOut = null;
+    }
     this.resume('signing-out');
   }
 
@@ -446,6 +473,9 @@ export class SyncEngine {
     this.closed = true;
     this.cancelTimer?.();
     this.cancelTimer = null;
+    // Signed out (or the user changed): the mark is released and removed by whoever finds it.
+    this.signOut?.release();
+    this.signOut = null;
     this.deps.store.close();
   }
 
@@ -484,7 +514,7 @@ export class SyncEngine {
       if (!this.canSend()) {
         break;
       }
-      if (await this.deps.store.isSigningOut()) {
+      if (await this.otherSignOut()) {
         // Another tab is signing out: wait until it signs out or she cancels.
         this.schedule(LOCK_RETRY_MS);
         return;
@@ -867,7 +897,7 @@ export class SyncEngine {
       throw new SyncError('signing-out');
     }
     const now = this.deps.now();
-    const write = this.deps.store.add({
+    const write = this.addEntry({
       opId: this.deps.newId(),
       userId: this.userId,
       kind,
@@ -956,8 +986,46 @@ export class SyncEngine {
   }
 
   private async refuseWhileSigningOut(): Promise<void> {
-    if (this.signingOut || (await this.deps.store.isSigningOut())) {
+    if (this.signingOut || (await this.otherSignOut())) {
       throw new SyncError('signing-out');
+    }
+  }
+
+  /**
+   * Whether a sign-out of another tab is under way. Marks whose lock nobody holds (a tab that
+   * reloaded, closed or finished signing out) are removed here.
+   */
+  private async otherSignOut(): Promise<boolean> {
+    const tokens = await this.deps.store.signingOutTokens();
+    if (tokens.length === 0) {
+      return false;
+    }
+    const hold = this.deps.signOutHold;
+    if (!hold) {
+      return true;
+    }
+    const held = new Set(await hold.held(tokens));
+    const stale = tokens.filter((t) => !held.has(t) && t !== this.signOut?.token);
+    if (stale.length > 0) {
+      await this.deps.store.removeSigningOut(stale);
+    }
+    return tokens.length > stale.length;
+  }
+
+  /** Stores a new entry; a leftover sign-out mark is removed and the write tried once more. */
+  private async addEntry(entry: NewOutboxEntry): Promise<OutboxEntry> {
+    try {
+      return await this.deps.store.add(entry);
+    } catch (error) {
+      if (
+        !(error instanceof SyncError) ||
+        error.code !== 'signing-out' ||
+        this.signingOut ||
+        (await this.otherSignOut())
+      ) {
+        throw error;
+      }
+      return this.deps.store.add(entry);
     }
   }
 

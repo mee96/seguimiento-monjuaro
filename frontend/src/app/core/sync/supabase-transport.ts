@@ -251,28 +251,27 @@ export class SupabaseTransport implements SyncTransport {
     if (!('client' in bound)) {
       return { ok: false, error: bound };
     }
-    // Only the id goes in the URL; the table is compared here and the oldest entry kept.
+    // Only the id and the table name go in the URL. The server orders and returns one entry,
+    // the oldest, so no page limit can leave it out.
     const { data, error, status } = await this.authed(
       bound,
       bound.client
         .from('change_log_view')
         .select('table_name, old_version, old_row')
-        .eq('record_id', id),
+        .eq('record_id', id)
+        .eq('table_name', table)
+        .order('old_version', { ascending: true })
+        .order('changed_at', { ascending: true })
+        .limit(1),
     ).abortSignal(this.signal());
     if (error) {
       return { ok: false, error: toError(error, status) };
     }
     const rows = Array.isArray(data) ? data.filter(isObject) : [];
-    let first: JsonObject | undefined;
-    for (const r of rows) {
-      const version = r['old_version'];
-      if (r['table_name'] !== table || typeof version !== 'number') {
-        continue;
-      }
-      if (!first || version < (first['old_version'] as number)) {
-        first = r;
-      }
+    if (rows.length > 1) {
+      return MALFORMED;
     }
+    const first = rows.find((r) => r['table_name'] === table);
     const row = first?.['old_row'];
     return { ok: true, value: isObject(row) ? row : null };
   }

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { memoryOutboxFactory, OutboxStore } from './outbox-store';
 import { SupabaseTransport } from './supabase-transport';
-import { GateResult, LOCK_RETRY_MS, SyncEngine, SyncEngineDeps } from './sync-engine';
+import { GateResult, LOCK_RETRY_MS, SignOutHold, SyncEngine, SyncEngineDeps } from './sync-engine';
 import { SyncTransport } from './sync-transport';
 import { EMPTY_SYNC_STATE, SyncError } from './sync-types';
 import { FakeServer } from './testing/fake-server';
@@ -68,6 +68,19 @@ async function setup(options: Options = {}) {
     await engine.flush();
   };
   return { engine, server, outbox, gate, timers, later };
+}
+
+/** Web Locks for sign-out, shared by the tabs of one test. dropAll is a reload of every tab. */
+function holdRegistry(): SignOutHold & { dropAll(): void } {
+  const held = new Set<string>();
+  return {
+    hold: async (token) => {
+      held.add(token);
+      return () => held.delete(token);
+    },
+    held: async (tokens) => tokens.filter((t) => held.has(t)),
+    dropAll: () => held.clear(),
+  };
 }
 
 const day = (mood = 3) => ({ id: DAY, local_date: '2027-01-04', mood });
@@ -288,8 +301,9 @@ describe('SyncEngine, audit regressions', () => {
         userId: inner.userId,
         list: () => inner.list(),
         commit: (w) => inner.commit(w),
-        setSigningOut: (on) => inner.setSigningOut(on),
-        isSigningOut: () => inner.isSigningOut(),
+        addSigningOut: (t) => inner.addSigningOut(t),
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
         close: () => inner.close(),
         // The entry is in the transaction; the disk is slow to confirm it.
         add: async (e) => {
@@ -439,6 +453,47 @@ describe('SyncEngine, audit regressions', () => {
     expect(server.rows('body_reading').has(ROW)).toBe(true);
   });
 
+  it('S-14: a sign-out left by a tab that reloaded does not block the next one', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const old = await setup({ factory, extra: { signOutHold: holds } });
+    await old.engine.beginSignOut();
+    holds.dropAll(); // the tab reloads: its lock goes, its mark stays on the device
+    const fresh = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    await fresh.engine.enqueueInsert('diary_day', day());
+    await fresh.engine.flush();
+    expect(fresh.server.rows('diary_day').has(DAY)).toBe(true);
+    expect(factory.data.get(USER)?.signingOut).toEqual([]);
+  });
+
+  it('S-14: a finished sign-out does not block the same user when she signs in again', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const before = await setup({ factory, extra: { signOutHold: holds } });
+    await before.engine.beginSignOut();
+    before.engine.close();
+    const after = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    await after.engine.enqueueInsert('diary_day', day());
+    expect(after.engine.state().pending).toBe(1);
+  });
+
+  it('S-14: cancelling one of two sign-outs keeps the other in force', async () => {
+    const factory = memoryOutboxFactory();
+    const holds = holdRegistry();
+    const tabA = await setup({ factory, extra: { signOutHold: holds } });
+    const tabB = await setup({ factory, ids: 'b', extra: { signOutHold: holds } });
+    const tabC = await setup({ factory, ids: 'c', extra: { signOutHold: holds } });
+    await tabA.engine.beginSignOut();
+    await tabB.engine.beginSignOut();
+    await tabA.engine.cancelSignOut();
+    await expect(tabC.engine.enqueueInsert('diary_day', day())).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    await tabB.engine.cancelSignOut();
+    await tabC.engine.enqueueInsert('diary_day', day());
+    expect(tabC.engine.state().pending).toBe(1);
+  });
+
   it('S-14: another tab sends nothing while one is signing out', async () => {
     const factory = memoryOutboxFactory();
     const tabA = await setup({ factory, gate: async () => 'needs-totp' });
@@ -475,6 +530,21 @@ describe('SyncEngine, audit regressions', () => {
     expect(second.engine.state().paused).toEqual(['needs-sign-in']);
   });
 
+  it('S-06: a manual retry does not allow a second refresh within the window', async () => {
+    const { engine, server, gate } = await setup();
+    server.failNext('insert', { httpStatus: 401 });
+    server.failNext('insert', { httpStatus: 400, code: '22023' }); // after the refresh: permanent
+    const opId = await engine.enqueueInsert('diary_day', day());
+    await engine.flush();
+    expect(gate.refreshes).toBe(1);
+    expect(engine.state().failed).toBe(1);
+    server.failNext('insert', { httpStatus: 401 });
+    await engine.retryFailed(opId);
+    await engine.flush();
+    expect(gate.refreshes).toBe(1);
+    expect(engine.state().paused).toEqual(['needs-sign-in']);
+  });
+
   it('S-08: a manual retry gets a fresh set of tries for a missing day', async () => {
     const { engine, later } = await setup();
     const opId = await engine.enqueueInsert('diary_section', {
@@ -498,8 +568,9 @@ describe('SyncEngine, audit regressions', () => {
         list: () => inner.list(),
         add: (e) => inner.add(e),
         commit: async () => false, // another tab began signing out after the check
-        setSigningOut: (on) => inner.setSigningOut(on),
-        isSigningOut: () => inner.isSigningOut(),
+        addSigningOut: (t) => inner.addSigningOut(t),
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
         close: () => inner.close(),
       }),
     });
@@ -561,14 +632,19 @@ describe('SupabaseTransport, audit regressions', () => {
     const filters: string[] = [];
     const headers: string[] = [];
     const ranges: string[] = [];
+    const orders: string[] = [];
+    const limits: number[] = [];
     let requests = 0;
     const builder = {
       select: () => builder,
       insert: () => builder,
       eq: (column: string, value: unknown) => (filters.push(`${column}=${String(value)}`), builder),
       is: (column: string) => (filters.push(`${column} is null`), builder),
-      limit: () => builder,
-      order: () => builder,
+      limit: (n: number) => (limits.push(n), builder),
+      order: (column: string, o?: { ascending?: boolean }) => (
+        orders.push(`${column} ${o?.ascending === false ? 'desc' : 'asc'}`),
+        builder
+      ),
       range: (from: number, to: number) => (ranges.push(`${from}-${to}`), builder),
       setHeader: (name: string, value: string) => (headers.push(`${name}: ${value}`), builder),
       abortSignal: () => {
@@ -591,6 +667,8 @@ describe('SupabaseTransport, audit regressions', () => {
       filters,
       headers,
       ranges,
+      orders,
+      limits,
       requests: () => requests,
       load: async () => fake as unknown as SupabaseClient,
     };
@@ -639,6 +717,23 @@ describe('SupabaseTransport, audit regressions', () => {
       .insert('diary_day', day());
     expect(result).toEqual({ ok: false, error: { httpStatus: 401, code: 'wrong-user' } });
     expect(other.requests()).toBe(0);
+  });
+
+  it('S-02: asks the server for the oldest history entry only, so no page can leave it out', async () => {
+    const inserted = { ...day(4), version: 1 };
+    const history = client({
+      data: [{ table_name: 'diary_day', old_version: 1, old_row: inserted }],
+      error: null,
+      status: 200,
+    });
+    const transport = new SupabaseTransport(history.load);
+    expect(await transport.readInsertedRow('diary_day', DAY)).toEqual({
+      ok: true,
+      value: inserted,
+    });
+    expect(history.filters).toEqual([`record_id=${DAY}`, 'table_name=diary_day']);
+    expect(history.orders).toEqual(['old_version asc', 'changed_at asc']);
+    expect(history.limits).toEqual([1]);
   });
 
   it('S-15: reads every page, so a match past the first thousand rows is found', async () => {
