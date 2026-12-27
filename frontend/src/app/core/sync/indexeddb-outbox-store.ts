@@ -177,6 +177,20 @@ class IndexedDbOutboxStore implements OutboxStore {
   }
 
   /** Reads and writes the marks in one transaction, so two tabs never lose each other's. */
+  /** One transaction: the mark is checked and the entries deleted together. */
+  async clearForSignOut(token: string | null): Promise<boolean> {
+    const tx = this.db.transaction([STORE, META], 'readwrite', { durability: 'strict' });
+    const read = tx.objectStore(META).get(SIGNING_OUT_KEY);
+    read.onsuccess = () => {
+      if (token !== null && !signOutTokens(read.result).includes(token)) {
+        tx.abort();
+        return;
+      }
+      tx.objectStore(STORE).clear();
+    };
+    return done(tx);
+  }
+
   private async updateSigningOut(change: (tokens: string[]) => string[]): Promise<void> {
     const tx = this.db.transaction(META, 'readwrite', { durability: 'strict' });
     const meta = tx.objectStore(META);

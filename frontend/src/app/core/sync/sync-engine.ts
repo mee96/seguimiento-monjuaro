@@ -132,6 +132,20 @@ function holdsInsert(payload: JsonObject | null, row: JsonObject): boolean {
  * before it is sent, sent one at a time in creation order, and removed only when the server
  * confirms it or she discards it. Nothing is overwritten: a stale change becomes a conflict.
  */
+/** Whether other waits for entry: by dependsOn, or by pointing at the row entry inserts. */
+function dependsOnEntry(other: OutboxEntry, entry: OutboxEntry): boolean {
+  if (other.dependsOn.includes(entry.opId)) {
+    return true;
+  }
+  if (entry.kind !== 'insert') {
+    return false;
+  }
+  const sameRow = other.table === entry.table && other.rowId === entry.rowId;
+  const pointsAt = other.parents.some((p) => p.table === entry.table && p.id === entry.rowId);
+  const ofDay = entry.table === 'diary_day' && other.dayId === entry.rowId;
+  return sameRow || pointsAt || ofDay;
+}
+
 export class SyncEngine {
   private entries: OutboxEntry[] = [];
   private closed = false;
@@ -292,9 +306,12 @@ export class SyncEngine {
     return this.entries.map((e) => ({
       opId: e.opId,
       table: e.table,
+      rowId: e.rowId,
       kind: e.kind,
       createdAt: e.createdAt,
       state: e.state,
+      rev: e.rev,
+      lastError: e.lastError,
     }));
   }
 
@@ -385,6 +402,32 @@ export class SyncEngine {
   }
 
   /** Sends a failed entry again, from the first attempt. */
+  /**
+   * Drops a change the server refused for good, at her request. Refused if it changed since
+   * she saw it (rev), if it is no longer failed, while signing out, or if other changes depend
+   * on it: nothing is dropped behind her back, so she discards those first.
+   */
+  async discardFailed(opId: string, rev: number): Promise<void> {
+    await this.refuseWhileSigningOut();
+    await this.reload();
+    const entry = this.entries.find((e) => e.opId === opId);
+    if (!entry) {
+      throw new SyncError('not-found');
+    }
+    if (entry.rev !== rev) {
+      throw new SyncError('conflict-changed');
+    }
+    if (entry.state !== 'failed') {
+      throw new SyncError('not-failed');
+    }
+    if (this.entries.some((other) => other.opId !== opId && dependsOnEntry(other, entry))) {
+      throw new SyncError('has-dependents');
+    }
+    if (!(await this.remove(entry))) {
+      throw new SyncError('conflict-changed');
+    }
+  }
+
   async retryFailed(opId: string): Promise<void> {
     await this.refuseWhileSigningOut();
     await this.reload();
@@ -481,6 +524,28 @@ export class SyncEngine {
         this.signOut = null;
       }
       this.resume('signing-out');
+    });
+  }
+
+  /**
+   * Last step of signing out (P7), after beginSignOut in this tab and her explicit choice.
+   * With discard, every change still on this device is deleted, in one transaction that
+   * checks this sign-out's mark is still there; without it, they stay for her next sign-in.
+   * The mark stays until the engine closes, so no tab adds anything before she is signed out.
+   */
+  finishSignOut(options: { readonly discard: boolean }): Promise<void> {
+    return this.oneAtATime(async () => {
+      if (!this.signingOut || (this.deps.signOutHold && !this.signOut)) {
+        throw new SyncError('not-signing-out');
+      }
+      if (!options.discard) {
+        return;
+      }
+      if (!(await this.deps.store.clearForSignOut(this.signOut?.token ?? null))) {
+        throw new SyncError('not-signing-out');
+      }
+      await this.reload();
+      this.emit();
     });
   }
 

@@ -10,7 +10,7 @@ import { FakeServer } from './testing/fake-server';
 
 /** The revision of the conflict as the screen would show it. */
 function revOf(engine: SyncEngine, opId: string): number {
-  return engine.conflicts().find((c) => c.opId === opId)?.rev ?? -1;
+  return engine.pendingSummary().find((c) => c.opId === opId)?.rev ?? -1;
 }
 
 const USER = '00000000-0000-4000-8000-00000000000a';
@@ -310,6 +310,7 @@ describe('SyncEngine, audit regressions', () => {
         addSigningOut: (t) => inner.addSigningOut(t),
         removeSigningOut: (t) => inner.removeSigningOut(t),
         signingOutTokens: () => inner.signingOutTokens(),
+        clearForSignOut: (t) => inner.clearForSignOut(t),
         close: () => inner.close(),
         // The entry is in the transaction; the disk is slow to confirm it.
         add: async (e) => {
@@ -531,6 +532,7 @@ describe('SyncEngine, audit regressions', () => {
         },
         removeSigningOut: (t) => inner.removeSigningOut(t),
         signingOutTokens: () => inner.signingOutTokens(),
+        clearForSignOut: (t) => inner.clearForSignOut(t),
         close: () => inner.close(),
       }),
     });
@@ -660,6 +662,7 @@ describe('SyncEngine, audit regressions', () => {
         addSigningOut: (t) => inner.addSigningOut(t),
         removeSigningOut: (t) => inner.removeSigningOut(t),
         signingOutTokens: () => inner.signingOutTokens(),
+        clearForSignOut: (t) => inner.clearForSignOut(t),
         close: () => inner.close(),
       }),
     });
@@ -703,6 +706,102 @@ describe('SyncEngine, audit regressions', () => {
     await engine.flush();
     expect(engine.state()).toMatchObject({ complete: false, conflicts: 0 });
     expect(server.calls.filter((c) => c.call === 'readInsertedRow')).toHaveLength(1);
+  });
+});
+
+describe('SyncEngine, discarding a refused change and finishing sign-out', () => {
+  async function failedDay() {
+    const ctx = await setup();
+    ctx.server.failNext('insert', { httpStatus: 400, code: '22023' });
+    const opId = await ctx.engine.enqueueInsert('diary_day', day());
+    await ctx.engine.flush();
+    expect(ctx.engine.state().failed).toBe(1);
+    return { ...ctx, opId };
+  }
+
+  it('discards a failed change she saw, and nothing else', async () => {
+    const { engine, opId } = await failedDay();
+    await engine.discardFailed(opId, revOf(engine, opId));
+    expect(engine.state()).toMatchObject({ failed: 0, pending: 0, complete: true });
+  });
+
+  it('refuses when the change moved on since she saw it, or is not failed', async () => {
+    const { engine, server, opId } = await failedDay();
+    const seen = revOf(engine, opId);
+    server.failNext('insert', { httpStatus: 503 }); // stays pending after the retry
+    await engine.retryFailed(opId);
+    await engine.flush();
+    await expect(engine.discardFailed(opId, seen)).rejects.toThrow(
+      new SyncError('conflict-changed'),
+    );
+    await expect(engine.discardFailed(opId, revOf(engine, opId))).rejects.toThrow(
+      new SyncError('not-failed'),
+    );
+  });
+
+  it('refuses while other changes depend on it, so nothing is dropped behind her back', async () => {
+    const { engine, opId } = await failedDay();
+    await engine.enqueueInsert('diary_section', { id: SECTION, day_id: DAY, section: 'pain' });
+    await engine.enqueueSave('body_reading', ROW, 1, { weight_kg: 70 }, { dependsOn: [opId] });
+    await expect(engine.discardFailed(opId, revOf(engine, opId))).rejects.toThrow(
+      new SyncError('has-dependents'),
+    );
+    expect(engine.state().failed + engine.state().pending).toBe(3);
+  });
+
+  it('refuses to discard while signing out', async () => {
+    const { engine, opId } = await failedDay();
+    await engine.beginSignOut();
+    await expect(engine.discardFailed(opId, revOf(engine, opId))).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+  });
+
+  it('finishing needs a sign-out begun in this tab', async () => {
+    const { engine } = await setup();
+    await expect(engine.finishSignOut({ discard: true })).rejects.toThrow(
+      new SyncError('not-signing-out'),
+    );
+  });
+
+  it('with discard, deletes what is left and keeps other tabs out until it closes', async () => {
+    const factory = memoryOutboxFactory();
+    const tab = await setup({ factory, gate: async () => 'needs-totp' });
+    await tab.engine.enqueueInsert('diary_day', day());
+    const other = await setup({ factory, ids: 'b' });
+    expect(await tab.engine.beginSignOut()).toHaveLength(1);
+    await tab.engine.finishSignOut({ discard: true });
+    expect(factory.data.get(USER)?.rows.size).toBe(0);
+    expect(tab.engine.pendingSummary()).toEqual([]);
+    await expect(other.engine.enqueueInsert('body_reading', { id: ROW })).rejects.toThrow(
+      new SyncError('signing-out'),
+    );
+    tab.engine.close();
+    await other.engine.enqueueInsert('body_reading', { id: ROW });
+    expect(other.engine.state().pending).toBe(1);
+  });
+
+  it('without discard, keeps her changes for the next sign-in', async () => {
+    const factory = memoryOutboxFactory();
+    const tab = await setup({ factory, gate: async () => 'needs-totp' });
+    await tab.engine.enqueueInsert('diary_day', day());
+    await tab.engine.beginSignOut();
+    await tab.engine.finishSignOut({ discard: false });
+    tab.engine.close();
+    const next = await setup({ factory, ids: 'b', gate: async () => 'needs-totp' });
+    expect(next.engine.state().pending).toBe(1);
+  });
+
+  it('a discard whose mark is gone deletes nothing', async () => {
+    const factory = memoryOutboxFactory();
+    const tab = await setup({ factory, gate: async () => 'needs-totp' });
+    await tab.engine.enqueueInsert('diary_day', day());
+    await tab.engine.beginSignOut();
+    factory.data.get(USER)!.signingOut = [];
+    await expect(tab.engine.finishSignOut({ discard: true })).rejects.toThrow(
+      new SyncError('not-signing-out'),
+    );
+    expect(factory.data.get(USER)?.rows.size).toBe(1);
   });
 });
 

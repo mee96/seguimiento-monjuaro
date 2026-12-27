@@ -37,6 +37,11 @@ export interface OutboxStore {
   addSigningOut(token: string): Promise<void>;
   removeSigningOut(tokens: readonly string[]): Promise<void>;
   signingOutTokens(): Promise<string[]>;
+  /**
+   * Deletes every entry, only while this sign-out's mark is still there (null: no mark to
+   * check, where the browser has no Web Locks). false when the mark was gone.
+   */
+  clearForSignOut(token: string | null): Promise<boolean>;
   close(): void;
 }
 
@@ -101,6 +106,14 @@ export class MemoryOutboxStore implements OutboxStore {
 
   async removeSigningOut(tokens: readonly string[]): Promise<void> {
     this.data.signingOut = (this.data.signingOut ?? []).filter((t) => !tokens.includes(t));
+  }
+
+  async clearForSignOut(token: string | null): Promise<boolean> {
+    if (token !== null && !(this.data.signingOut ?? []).includes(token)) {
+      return false;
+    }
+    this.data.rows.clear();
+    return true;
   }
 
   async signingOutTokens(): Promise<string[]> {
