@@ -74,8 +74,64 @@ describe('SyncEngine', () => {
     expect(server.rows('diary_day').get(DAY)?.['version']).toBe(1);
     expect(engine.state()).toMatchObject({ pending: 0, complete: true });
     expect(confirmed).toEqual([
-      { table: 'diary_day', rowId: DAY, row: expect.objectContaining({ id: DAY }) },
+      {
+        table: 'diary_day',
+        rowId: DAY,
+        row: expect.objectContaining({ id: DAY }),
+        ownStep: null,
+        parent: null,
+      },
     ]);
+  });
+
+  it('says which version step was its own, so an open form can follow it', async () => {
+    const { engine, server, confirmed } = await setup();
+    server.seed('diary_day', day());
+    await engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    // A form opened on version 1 while that change is still queued.
+    let formBase = 1;
+    engine.onConfirmed((c) => {
+      if (c.rowId === DAY && c.ownStep?.from === formBase) {
+        formBase = c.ownStep.to;
+      }
+    });
+    await engine.flush();
+    expect(confirmed.at(-1)).toMatchObject({ ownStep: { from: 1, to: 2 }, parent: null });
+    await engine.enqueueSave('diary_day', DAY, formBase, { mood: 5 });
+    await engine.flush();
+    expect(engine.conflicts()).toEqual([]);
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 5, version: 3 });
+  });
+
+  it('gives no step when the version is not proven to be its own', async () => {
+    const { engine, server, confirmed, later } = await setup();
+    server.seed('diary_day', { ...day(), version: 2 });
+    // Applied, answer lost, then another device edits: the retry says applied at version 4.
+    server.failNext('save', { httpStatus: 0 }, true);
+    await engine.enqueueSave('diary_day', DAY, 2, { mood: 4 });
+    await engine.flush();
+    server.touch('diary_day', DAY, { mood: 1 });
+    await later();
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]).toMatchObject({
+      row: expect.objectContaining({ version: 4 }),
+      ownStep: null,
+    });
+    await engine.enqueueDelete('diary_day', DAY, 4);
+    await engine.flush();
+    expect(confirmed.at(-1)).toMatchObject({ row: null, ownStep: null });
+  });
+
+  it("gives the day's step for a section change proven to have made it", async () => {
+    const { engine, server, confirmed } = await setup();
+    server.seed('diary_day', day());
+    server.seed('diary_section', { id: SECTION, day_id: DAY, section: 'pain' });
+    await engine.enqueueSave('diary_section', SECTION, 1, { state: 'as_usual' }, { dayId: DAY });
+    await engine.flush();
+    expect(confirmed.at(-1)).toMatchObject({
+      ownStep: { from: 1, to: 2 },
+      parent: { id: DAY, ownStep: { from: 1, to: 2 } },
+    });
   });
 
   it('keeps the entry on the device until the server answers', async () => {
