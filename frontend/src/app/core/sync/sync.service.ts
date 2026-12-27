@@ -225,6 +225,10 @@ export class SyncService implements OnDestroy {
     return this.withEngine((e) => e.resolveKeepServer(opId, rev));
   }
 
+  discardFailed(opId: string, rev: number): Promise<void> {
+    return this.withEngine((e) => e.discardFailed(opId, rev));
+  }
+
   retryFailed(opId: string): Promise<void> {
     return this.withEngine((e) => e.retryFailed(opId));
   }
@@ -246,6 +250,10 @@ export class SyncService implements OnDestroy {
   }
 
   /** She stays signed in: changes are accepted and sent again. */
+  finishSignOut(options: { readonly discard: boolean }): Promise<void> {
+    return this.withEngine((e) => e.finishSignOut(options));
+  }
+
   cancelSignOut(): Promise<void> {
     return this.withEngine((e) => e.cancelSignOut());
   }

@@ -187,9 +187,14 @@ export const EMPTY_SYNC_STATE: SyncState = {
 export interface PendingSummaryItem {
   readonly opId: string;
   readonly table: SyncTable;
+  readonly rowId: string;
   readonly kind: OpKind;
   readonly createdAt: number;
   readonly state: EntryState;
+  /** The revision she is shown; discardFailed only drops this revision. */
+  readonly rev: number;
+  /** The error code of a failed change (never a message or a value). */
+  readonly lastError: string | null;
 }
 
 export interface SyncConflict {
@@ -223,7 +228,10 @@ export class SyncError extends Error {
       | 'conflict-changed'
       | 'cannot-keep-mine'
       | 'closed'
-      | 'signing-out',
+      | 'signing-out'
+      | 'not-failed'
+      | 'has-dependents'
+      | 'not-signing-out',
   ) {
     super(code);
     this.name = 'SyncError';
