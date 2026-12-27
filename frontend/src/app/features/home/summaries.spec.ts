@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Measurement, ZoneId } from '../body/measurements';
 import { WeightStore } from '../body/weight-store';
 import { PlannedDose } from '../treatment/treatment';
-import { TreatmentStore } from '../treatment/treatment-store';
+import { sampleRecord } from '../treatment/treatment-testing';
 import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from './summaries';
 
 const today = '2027-01-01';
@@ -20,7 +20,7 @@ describe('Home treatment', () => {
   ] as const)(
     'counts local days from %s in %s',
     (administeredAt, administeredTz, end, day, count) => {
-      const record = TestBed.inject(TreatmentStore).records()[0];
+      const record = sampleRecord();
       const later = { ...record, administeredAt: end + 'T12:00Z', administeredTz: 'UTC' };
       expect(
         treatmentSummary(end, [], [later, { ...record, administeredAt, administeredTz }]).first,
@@ -38,7 +38,7 @@ describe('Home treatment', () => {
     expect(result.past).toBe(0);
   });
   it('ignores cancelled and recorded plans', () => {
-    const record = { ...TestBed.inject(TreatmentStore).records()[0], plannedDoseId: today };
+    const record = { ...sampleRecord(), plannedDoseId: today };
     const result = treatmentSummary(
       today,
       [plan(today), { ...plan('2027-01-02'), status: 'cancelled' }],

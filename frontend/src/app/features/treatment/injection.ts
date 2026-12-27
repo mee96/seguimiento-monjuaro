@@ -13,8 +13,7 @@ import { doseValue, Draft, nearest, openDates, sides, sites, validate } from './
   styleUrls: ['../../shared/form.scss', './layout.scss'],
 })
 export class Injection extends TreatmentForm {
-  private readonly info = this.router.currentNavigation()?.extras.info as
-    { edit?: string; plan?: string } | undefined;
+  private readonly info = this.infoFromRoute as { edit?: string; plan?: string } | undefined;
   protected readonly original = this.store.records().find((a) => a.id === this.info?.edit);
   protected readonly zone = this.original?.administeredTz ?? this.store.zone();
   protected readonly plans = openDates(this.store.plans, this.store.records(), this.original?.id);
@@ -120,10 +119,12 @@ export class Injection extends TreatmentForm {
   }
 
   private check() {
-    return validate(this.draft(), this.zone, this.store.now(), this.prescribed(), this.plans);
+    const available = openDates(this.store.plans, this.store.records(), this.original?.id);
+    return validate(this.draft(), this.zone, this.store.now(), this.prescribed(), available);
   }
   protected submit() {
-    if (this.submitted) return;
+    if (this.submitted || this.saving()) return;
+    if (this.failed()) return void this.persist();
     const { errors, moment, dose } = this.check();
     const d = this.draft();
     this.errors.set(errors);
@@ -140,21 +141,28 @@ export class Injection extends TreatmentForm {
       this.focusError();
       return;
     }
-    this.submitted = true;
-    this.store.apply({
-      id: this.original?.id ?? crypto.randomUUID(),
-      prescriptionId: rx.id,
-      plannedDoseId: d.plannedDoseId,
-      administeredAt: new Date(moment).toISOString(),
-      administeredTz: this.zone,
-      doseMg: dose,
-      prescribedDoseMg: prescribed,
-      site: d.site,
-      side: d.side,
-      doseNote: d.doseNote,
-      notes: d.notes,
-    });
-    void this.router.navigateByUrl('/tratamiento', { info: this.original ? 'edited' : 'added' });
+    void this.persist(
+      this.store.injection(
+        {
+          id: this.original?.id ?? crypto.randomUUID(),
+          prescriptionId: rx.id,
+          plannedDoseId: d.plannedDoseId,
+          administeredAt:
+            this.original &&
+            Math.floor(Date.parse(this.original.administeredAt) / 60000) === moment / 60000
+              ? this.original.administeredAt
+              : new Date(moment).toISOString(),
+          administeredTz: this.zone,
+          doseMg: dose,
+          prescribedDoseMg: prescribed,
+          site: d.site,
+          side: d.side,
+          doseNote: d.doseNote,
+          notes: d.notes,
+        },
+        this.original,
+      ),
+    );
   }
   protected dirty() {
     return JSON.stringify(this.initial) !== JSON.stringify(this.draft());

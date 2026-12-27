@@ -120,30 +120,126 @@ test('accessible sign-in and navigation', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/');
   await check(page, 'Entrar');
+  await widths(page);
   await login(page);
   await check(page, 'Código');
+  await widths(page);
   await verify(page);
   await check(page, 'Inicio');
+  await widths(page);
   await navigate(page, 'Diario');
   await expect(button(page, 'Hoy')).toHaveAttribute('aria-pressed', 'true');
   await check(page, 'Diario');
+  await widths(page);
   await button(page, 'Mes').click();
   await expect(page.getByRole('region', { name: 'Calendario del diario' })).toBeVisible();
   await check(page, 'Diario');
+  await widths(page);
   await navigate(page, 'Registrar');
   await check(page, 'Registrar');
+  await widths(page);
   for (const name of ['Inyección', 'Peso', 'Medidas']) {
     await page.getByRole('link', { name: new RegExp('^' + name) }).click();
     await check(page, name);
+    await widths(page);
     await navigate(page, 'Registrar');
   }
   await navigate(page, 'Cuerpo');
   await check(page, 'Cuerpo');
+  await widths(page);
   await navigate(page, 'Tratamiento');
   await check(page, 'Tratamiento');
+  await widths(page);
   await page.getByRole('button', { name: /^(Nueva|Crear) pauta$/ }).click();
   await check(page, 'Pauta');
+  await widths(page);
   await navigate(page, 'Tratamiento');
   await button(page, 'Fechas previstas').click();
   await check(page, 'Fechas previstas');
+  await widths(page);
+});
+
+async function widths(page: Page) {
+  const initial = page.viewportSize()!;
+  for (const [width, scale] of [
+    [320, 100],
+    [360, 100],
+    [768, 100],
+    [1024, 100],
+    [1280, 100],
+    [360, 200],
+  ]) {
+    await page.setViewportSize({ width, height: initial.height });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size + '%';
+    }, scale);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+      width + ' at ' + scale + '%',
+    ).toBe(0);
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await page.setViewportSize(initial);
+}
+test('loading, first offline read and pending injection', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    const gate = new Promise<void>((resolve) =>
+      window.addEventListener('release-reads', () => resolve(), { once: true }),
+    );
+    window.fetch = async (input, init) => {
+      if (String(input).startsWith('https://example.invalid/rest/v1/')) {
+        await gate;
+        if (document.documentElement.dataset['offline']) throw new TypeError('Network error');
+      }
+      return original(input, init);
+    };
+  });
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('Cargando tus registros…')).toBeVisible();
+  await check(page, 'Inicio');
+  await widths(page);
+  await page.evaluate(() => {
+    document.documentElement.dataset['offline'] = 'yes';
+    window.dispatchEvent(new Event('release-reads'));
+  });
+  await expect(page.getByText('Sin conexión. Puede que falten registros.')).toBeVisible({
+    timeout: 25000,
+  });
+  await expect(page.getByText(/Todavía no hay|No hay próximas/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Registrar inyección' })).toHaveCount(0);
+  await check(page, 'Inicio');
+  await widths(page);
+  await navigate(page, 'Tratamiento');
+  await expect(
+    page.getByText('Hace falta conexión para leer tu pauta antes de registrar.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /pauta|Fechas previstas/ })).toHaveCount(0);
+  await navigate(page, 'Inicio');
+  await page.evaluate(() => {
+    delete document.documentElement.dataset['offline'];
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.getByRole('link', { name: 'Registrar inyección' }).click();
+  await button(page, 'Ahora').click();
+  await button(page, 'Brazo').click();
+  await button(page, 'Lado izquierdo').click();
+  await widths(page);
+  await page.evaluate(() => (document.documentElement.dataset['offline'] = 'yes'));
+  await button(page, 'Guardar').click();
+  await expect(page.getByText('Guardado en este dispositivo. Pendiente de enviar.')).toBeVisible({
+    timeout: 25000,
+  });
+  await check(page, 'Tratamiento');
+  await widths(page);
+  await navigate(page, 'Inicio');
+  await expect(page.getByText('Día 1', { exact: true })).toBeVisible();
+  await navigate(page, 'Diario');
+  await button(page, 'Mes').click();
+  await expect(page.getByRole('button', { name: /hoy, día de inyección/ })).toBeVisible();
 });

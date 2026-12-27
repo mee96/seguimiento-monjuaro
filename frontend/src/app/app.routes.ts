@@ -30,7 +30,8 @@ export const routes: Routes = [
     title: 'Fechas previstas',
     canActivate: [requireReady],
     canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
-    loadComponent: () => import('./features/treatment/planned-dates').then((m) => m.PlannedDates),
+    loadComponent: () =>
+      import('./features/treatment/treatment-editor').then((m) => m.TreatmentEditor),
   },
   {
     path: 'tratamiento/pauta',
@@ -38,14 +39,15 @@ export const routes: Routes = [
     canActivate: [requireReady],
     canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
     loadComponent: () =>
-      import('./features/treatment/prescription').then((m) => m.PrescriptionForm),
+      import('./features/treatment/treatment-editor').then((m) => m.TreatmentEditor),
   },
   {
     path: 'registrar/inyeccion',
     title: 'Inyección',
     canActivate: [requireReady],
     canDeactivate: [(form: { canLeave: () => boolean | Promise<boolean> }) => form.canLeave()],
-    loadComponent: () => import('./features/treatment/injection').then((m) => m.Injection),
+    loadComponent: () =>
+      import('./features/treatment/treatment-editor').then((m) => m.TreatmentEditor),
   },
   ...destinations.map(({ path, title }) => ({
     path,

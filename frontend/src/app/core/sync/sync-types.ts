@@ -214,10 +214,24 @@ export interface SyncConflict {
 }
 
 /** A row the server confirmed, for the screens to refresh what they show. null row: deleted. */
+/** A version step that this device's own change made on the server. */
+export interface VersionStep {
+  readonly from: number;
+  readonly to: number;
+}
+
 export interface ConfirmedChange {
   readonly table: SyncTable;
   readonly rowId: string;
   readonly row: JsonObject | null;
+  /**
+   * Set only when the answer proves that this change moved the row from one version to the
+   * next (the rule the engine uses to rebase). A form still open on `from` may move to `to`;
+   * with null, or another `from`, it keeps its version and the server reports any conflict.
+   */
+  readonly ownStep: VersionStep | null;
+  /** The same for the day of a section or symptom, when its step is proven to be this one. */
+  readonly parent: { readonly id: string; readonly ownStep: VersionStep } | null;
 }
 
 export class SyncError extends Error {

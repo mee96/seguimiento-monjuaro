@@ -15,8 +15,7 @@ export class PrescriptionForm extends TreatmentForm {
   protected readonly label = label;
   protected readonly change = this.getChange();
   private getChange(): Change {
-    const info = this.router.currentNavigation()?.extras.info as
-      { mode?: string; id?: string } | undefined;
+    const info = this.infoFromRoute as { mode?: string; id?: string } | undefined;
     const previous = this.store.prescriptions().find((p) => p.id === info?.id);
     return previous && (info?.mode === 'edit' || info?.mode === 'replace')
       ? { mode: info.mode, previous }
@@ -75,14 +74,18 @@ export class PrescriptionForm extends TreatmentForm {
     return JSON.stringify(this.initial) !== JSON.stringify(this.draft());
   }
   protected submit() {
-    if (this.submitted) return;
-    const errors = this.store.applyPrescription(this.draft(), this.change, this.decision());
+    if (this.submitted || this.saving()) return;
+    if (this.failed()) return void this.persist();
+    const { errors, save } = this.store.preparePrescription(
+      this.draft(),
+      this.change,
+      this.decision(),
+    );
     this.errors.set(errors);
     if (Object.keys(errors).length) {
       this.focusError();
       return;
     }
-    this.submitted = true;
-    void this.router.navigateByUrl('/tratamiento', { info: this.editing ? 'edited' : 'added' });
+    void this.persist(save);
   }
 }

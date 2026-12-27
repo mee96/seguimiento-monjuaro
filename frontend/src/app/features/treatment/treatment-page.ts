@@ -8,9 +8,10 @@ import { EntryCard } from './entry-card';
 import { calendarDay, Entry } from './treatment';
 import { TreatmentStore } from './treatment-store';
 
+import { TreatmentStatus, SaveStatus } from './treatment-status';
 @Component({
   selector: 'app-treatment',
-  imports: [ScreenHeader, Icon, MonthGrid, EntryCard],
+  imports: [TreatmentStatus, SaveStatus, ScreenHeader, Icon, MonthGrid, EntryCard],
   templateUrl: './treatment-page.html',
   styleUrls: ['./layout.scss', './treatment-page.scss'],
 })
@@ -51,6 +52,9 @@ export class TreatmentPage {
   });
   protected readonly details = computed(() =>
     this.store.items().filter((item) => item.day === this.selected()),
+  );
+  protected readonly covered = computed(
+    () => new Set(this.store.records().map((a) => a.plannedDoseId)),
   );
   protected readonly history = computed(() =>
     this.store.items().filter((item) => item.record || item.day < this.today),

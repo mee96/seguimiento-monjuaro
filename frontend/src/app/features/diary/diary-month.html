@@ -1,3 +1,4 @@
+<app-treatment-status />
 <div class="content">
   <section class="card calendar" aria-label="Calendario del diario">
     <div class="controls">
@@ -11,6 +12,9 @@
       >{{ complete() }} {{ complete() === 1 ? 'día completo' : 'días completos' }} de
       {{ total() }}</strong
     >
+    @if (store.problem()) {
+      <p>Puede que falten días de inyección en el calendario.</p>
+    }
     <app-month-grid
       [days]="days()"
       [start]="start()"

@@ -1,15 +1,27 @@
 # frontend/
 
 Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct example measurements for one or more zones on a local calendar day. Changes live in memory until reload. The app shell provides bottom navigation
-on phones and tablets and a side rail from 1024 px. Diary and treatment examples stay in memory and reset on reload.
+on phones and tablets and a side rail from 1024 px. Diary, weight and measurements still use examples.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
   injection form, Tratamiento calendar and history. At `/tratamiento/pauta` you
-  can create, correct or replace example prescriptions. At `/tratamiento/fechas`
+  can create, correct or replace prescriptions. At `/tratamiento/fechas`
   you can review dates before adding them, add individual dates, cancel or
   restore them. The injection form keeps the
   actual instant and its IANA time zone separate from the planned calendar
-  date. Adding or editing an example never moves a planned date.
+  date. Adding or editing an injection never moves a planned date.
+- Treatment, the Inicio header and the Mes injection badges use one session-only
+  snapshot of prescriptions, planned dates and administrations. A complete
+  server read is required before entering data. After that, saving works offline
+  until the app closes. Reopening offline cannot recover the previous server
+  snapshot. Only the sync outbox persists local changes.
+- Guardar confirms storage on this device. Pending, failed and conflicting rows
+  remain visible. Retry rejected changes from the row. When local storage fails,
+  keep the form open and retry to resume at the first unfinished operation.
+  Replacing a prescription queues any selected cancellations, shortens the
+  previous range if needed and makes the insert depend on that change.
+- Use invented data only until conflict resolution and sign-out with pending
+  changes are implemented.
 - `src/app/shared/month-grid.ts` renders selectable days with caller-provided
   labels and marks. It switches to a list when space is limited.
 
@@ -17,7 +29,7 @@ on phones and tablets and a side rail from 1024 px. Diary and treatment examples
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
   `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
-- The lazy home screen in `src/app/features/home/` summarises recorded injections, open planned dates, diary sections, weight and tape measurements from the shared in-memory examples. Only its header moves, respecting reduced motion.
+- The lazy home screen in `src/app/features/home/` summarises connected treatment data alongside example diary, weight and measurement cards. Only its header moves, respecting reduced motion.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.
@@ -94,10 +106,10 @@ using the output for anything else.
 
 Chromium and WebKit run at 390 × 844 with touch and at 1280 × 900. The tests
 exercise password and code sign-in, redirects, navigation and sign-out with
-mocked Auth responses. They check horizontal overflow and run axe on both
+mocked Auth and treatment responses. They register an injection offline, check the pending status and verify the updates in Inicio and Mes. They check horizontal overflow at 320, 360, 768, 1024 and 1280 px and at 360 px with 200% root text. They run axe on loading, offline and pending states, both
 sign-in steps and each main screen. Only Chromium tests offline startup with
 the service worker.
 
-These checks do not cover a live backend, saved data, sync or conflicts, factor
+These checks do not cover a live backend, server synchronization or conflict resolution, factor
 enrolment, visual comparisons or Firefox. Automated checks cannot establish
 full accessibility. WebKit does not replace testing Safari on a real iPhone.

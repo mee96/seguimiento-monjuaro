@@ -6,9 +6,10 @@ import { difference, label, monthStart, shift } from '../treatment/dates';
 import { TreatmentStore } from '../treatment/treatment-store';
 import { dayInfo, Diary, sections, status, summary } from './diary';
 
+import { TreatmentStatus } from '../treatment/treatment-status';
 @Component({
   selector: 'app-diary-month',
-  imports: [Icon, MonthGrid, RecordStatus],
+  imports: [TreatmentStatus, Icon, MonthGrid, RecordStatus],
   templateUrl: './diary-month.html',
   styleUrl: './diary-month.scss',
 })
@@ -18,7 +19,7 @@ export class DiaryMonth {
   readonly entries = input.required<Diary>();
   readonly pick = output<string>();
   readonly openDay = output<string>();
-  private readonly store = inject(TreatmentStore);
+  protected readonly store = inject(TreatmentStore);
   protected readonly month = linkedSignal(() => monthStart(this.selected()));
   protected readonly current = computed(() => this.month() === monthStart(this.today()));
   protected readonly start = computed(

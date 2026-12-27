@@ -42,6 +42,33 @@ export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
   page: async ({ page, context, baseURL, rejection }, use) => {
     const errors: string[] = [];
     const rejected = new Set<string>();
+    const tables: Record<string, object[]> = {
+      prescription: [
+        {
+          id: '00000000-0000-4000-8000-000000000002',
+          version: 1,
+          medication: 'Medicamento de ejemplo',
+          dose_mg: 1,
+          interval_days: 7,
+          starts_on: '2020-01-01',
+          ends_on: null,
+          prescribed_by: null,
+          notes: null,
+        },
+      ],
+      planned_dose: [
+        {
+          id: '00000000-0000-4000-8000-000000000003',
+          version: 1,
+          prescription_id: '00000000-0000-4000-8000-000000000002',
+          planned_on: '2020-01-01',
+          source: 'manual',
+          status: 'planned',
+          notes: null,
+        },
+      ],
+      administration: [],
+    };
     let signedIn = false;
     let challenged = false;
     context.on('weberror', (error) => errors.push(String(error.error())));
@@ -75,6 +102,16 @@ export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
         return route.fulfill({ status: 400, json: { error_code: errorCode, msg: errorCode } });
       }
       if (url.origin === 'https://example.invalid') {
+        const table = url.pathname.match(
+          /^\/rest\/v1\/(prescription|planned_dose|administration)$/,
+        )?.[1];
+        if (signedIn && table && request.method() === 'GET')
+          return route.fulfill({ json: tables[table] });
+        if (signedIn && table === 'administration' && request.method() === 'POST') {
+          const row = { ...request.postDataJSON(), version: 1 };
+          tables[table].push(row);
+          return route.fulfill({ status: 201, json: [row] });
+        }
         switch (request.method() + ' ' + url.pathname) {
           case 'POST /auth/v1/token': {
             const body = request.postDataJSON();

@@ -1,3 +1,5 @@
+import { transportProviders, settle } from './features/treatment/treatment-testing';
+import { storeFakeSession } from './core/auth/testing/fake-supabase';
 import { SwUpdate, VersionEvent, UnrecoverableStateEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 import { AppUpdates } from './app-updates';
@@ -33,6 +35,8 @@ const two = [...one, { id: 'two' }];
 
 function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
   const store = new MemoryStore();
+  if (initial.hasSession)
+    storeFakeSession(store, { aal: initial.level ?? 'aal1', amr: initial.methods ?? [] });
   const fake = fakeSupabase(store, initial);
   let finishLoading: (() => void) | undefined;
   if (loading) {
@@ -46,6 +50,7 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
+      ...transportProviders(),
       { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => now },
@@ -70,6 +75,7 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
     return field;
   };
   const stable = async () => {
+    await settle();
     await fixture.whenStable();
     fixture.detectChanges();
   };
@@ -455,7 +461,7 @@ describe('Treatment navigation', () => {
     const { app, open, input, button, stable } = setup(ready);
     await open('/registrar/inyeccion');
     const notes = input('#notes', 'Ejemplo');
-    button('Añadir a los datos de ejemplo').click();
+    button('Guardar').click();
     await stable();
     expect(app.querySelectorAll('[role=alert]')).toHaveLength(4);
     expect(document.activeElement).toBe(app.querySelector('.days button'));
@@ -472,11 +478,11 @@ describe('Treatment navigation', () => {
     button('Ahora').click();
     button('Brazo').click();
     button('Lado izquierdo').click();
-    button('Añadir a los datos de ejemplo').click();
+    button('Guardar').click();
     await stable();
     expect(router.url).toBe('/tratamiento');
     expect(app.querySelector('[role=status]')?.textContent).toContain(
-      'Añadida a los datos de ejemplo',
+      'Guardado en este dispositivo.',
     );
     expect(app.querySelector('.history app-entry-card')?.textContent).toContain('Brazo izquierdo');
     button('Editar').click();
@@ -486,7 +492,7 @@ describe('Treatment navigation', () => {
     await stable();
     input('[inputmode=decimal]', '1,25');
     input('textarea', 'Ejemplo');
-    button('Aplicar a los datos de ejemplo').click();
+    button('Guardar').click();
     await stable();
     expect(app.querySelectorAll('.history app-entry-card')).toHaveLength(4);
     expect(app.querySelector('.history app-entry-card')?.textContent).toContain('1,25 mg');

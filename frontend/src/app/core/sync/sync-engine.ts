@@ -954,7 +954,20 @@ export class SyncEngine {
     if (own.parent) {
       await this.rebase('diary_day', own.parent.id, own.parent.version);
     }
-    this.announce(entry, row);
+    const ownStep =
+      own.row &&
+      entry.kind === 'save' &&
+      entry.baseVersion !== null &&
+      version === entry.baseVersion + 1
+        ? { from: entry.baseVersion, to: version }
+        : null;
+    const parent = own.parent
+      ? {
+          id: own.parent.id,
+          ownStep: { from: own.parent.version - 1, to: own.parent.version },
+        }
+      : null;
+    this.announce(entry, row, ownStep, parent);
   }
 
   /**
@@ -974,13 +987,29 @@ export class SyncEngine {
       const day = await this.deps.transport.readById('diary_day', entry.dayId);
       if (day.ok && versionOf(day.value) === dayBefore + 1) {
         await this.rebase('diary_day', entry.dayId, dayBefore + 1);
+        this.announce(entry, row, null, {
+          id: entry.dayId,
+          ownStep: { from: dayBefore, to: dayBefore + 1 },
+        });
+        return;
       }
     }
-    this.announce(entry, row);
+    this.announce(entry, row, null, null);
   }
 
-  private announce(entry: OutboxEntry, row: JsonObject | null): void {
-    const change: ConfirmedChange = { table: entry.table, rowId: entry.rowId, row };
+  private announce(
+    entry: OutboxEntry,
+    row: JsonObject | null,
+    ownStep: ConfirmedChange['ownStep'],
+    parent: ConfirmedChange['parent'],
+  ): void {
+    const change: ConfirmedChange = {
+      table: entry.table,
+      rowId: entry.rowId,
+      row,
+      ownStep,
+      parent,
+    };
     for (const listener of this.confirmedListeners) {
       listener(change);
     }

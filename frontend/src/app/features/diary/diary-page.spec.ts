@@ -1,13 +1,18 @@
 import { TestBed } from '@angular/core/testing';
+import { treatmentProviders, loaded } from '../treatment/treatment-testing';
+import { administration } from '../treatment/mapping';
+import { SYNC_TRANSPORT } from '../../core/sync/sync.service';
+import { FakeServer } from '../../core/sync/testing/fake-server';
 import { By } from '@angular/platform-browser';
 import { DiaryPage } from './diary-page';
 import { TODAY } from './dates';
 import { WeekStrip } from './week-strip';
-import { NOW, ZONE, TreatmentStore } from '../treatment/treatment-store';
+import { NOW, ZONE } from '../treatment/treatment-store';
 
 function setup(today = '2027-02-16', zone = 'Europe/Madrid') {
   TestBed.configureTestingModule({
     providers: [
+      ...treatmentProviders(),
       { provide: TODAY, useValue: () => today },
       { provide: NOW, useValue: () => new Date(today + 'T12:00Z') },
       { provide: ZONE, useValue: () => zone },
@@ -168,8 +173,9 @@ describe('Diary page', () => {
 });
 
 describe('Monthly diary', () => {
-  it('shows section marks, real injections, today and disabled future days', () => {
+  it('shows section marks, real injections, today and disabled future days', async () => {
     const { root, click, button } = setup();
+    await loaded();
     expect(button('Hoy').getAttribute('aria-pressed')).toBe('true');
     click('Mes');
     expect(button('Mes siguiente').disabled).toBe(true);
@@ -213,17 +219,21 @@ describe('Monthly diary', () => {
   it.each([
     ['2027-03-28', '2027-03-27T23:15Z', '2027-03-28T01:10Z', '03:10'],
     ['2027-10-31', '2027-10-30T22:15Z', '2027-10-31T02:10Z', '03:10'],
-  ])('uses the administration zone through %s', (today, first, last, time) => {
+  ])('uses the administration zone through %s', async (today, first, last, time) => {
     const { click, root } = setup(today, 'UTC');
-    const store = TestBed.inject(TreatmentStore);
+    const store = await loaded();
     for (const instant of [first, last])
-      store.apply({
-        ...store.records()[0],
-        id: instant,
-        plannedDoseId: null,
-        administeredAt: instant,
-        administeredTz: 'Europe/Madrid',
-      });
+      (TestBed.inject(SYNC_TRANSPORT) as FakeServer).seed(
+        'administration',
+        administration.write({
+          ...store.records()[0],
+          id: instant,
+          plannedDoseId: null,
+          administeredAt: instant,
+          administeredTz: 'Europe/Madrid',
+        }),
+      );
+    await store.reload();
     click('Mes');
     expect(root.textContent).toContain('Día de inyección, 00:15, ' + time);
     expect(root.querySelector('.today app-icon')).toBeTruthy();
