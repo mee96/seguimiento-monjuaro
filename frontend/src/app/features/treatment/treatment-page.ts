@@ -8,7 +8,8 @@ import { EntryCard } from './entry-card';
 import { calendarDay, Entry } from './treatment';
 import { TreatmentStore } from './treatment-store';
 
-import { TreatmentStatus, SaveStatus } from './treatment-status';
+import { SaveStatus } from '../../shared/sync-status';
+import { TreatmentStatus } from './treatment-status';
 @Component({
   selector: 'app-treatment',
   imports: [TreatmentStatus, SaveStatus, ScreenHeader, Icon, MonthGrid, EntryCard],

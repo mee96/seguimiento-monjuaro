@@ -14,7 +14,7 @@
         @if (rx.endsOn) {
           <p>Hasta el {{ label(rx.endsOn, { dateStyle: 'long' }) }}</p>
         }
-        <app-save-status table="prescription" [row]="rx" />
+        <app-save-status [store]="store" table="prescription" [row]="rx" />
         @if (store.editable(rx)) {
           <div class="actions">
             <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
@@ -72,7 +72,8 @@
       ) {
         <div class="card">
           Fecha {{ plan.status === 'cancelled' ? 'cancelada' : 'prevista' }} del
-          {{ label(plan.plannedOn) }}<app-save-status table="planned_dose" [row]="plan" />
+          {{ label(plan.plannedOn)
+          }}<app-save-status [store]="store" table="planned_dose" [row]="plan" />
         </div>
       }
     }
@@ -95,7 +96,7 @@
                   – {{ label(rx.endsOn, { dateStyle: 'long' }) }}
                 }
               </p>
-              <app-save-status table="prescription" [row]="rx" />
+              <app-save-status [store]="store" table="prescription" [row]="rx" />
               @if (store.editable(rx)) {
                 <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
                   Corregir

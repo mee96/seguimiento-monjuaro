@@ -11,7 +11,8 @@ import {
 import { Router } from '@angular/router';
 import { SessionService } from '../../core/auth/session.service';
 import { LeaveDialog } from '../../shared/leave-dialog';
-import { Save, TreatmentStore } from './treatment-store';
+import { Save } from '../../shared/record-store';
+import { TreatmentStore } from './treatment-store';
 
 export const EDIT_INFO = new InjectionToken<{ info: unknown }>('Treatment navigation');
 @Directive()
