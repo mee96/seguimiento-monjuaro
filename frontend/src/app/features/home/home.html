@@ -1,12 +1,12 @@
 <app-screen-header heading="Inicio" texture="gradient" [moving]="true">
   <p>{{ fullDate(today) }}</p>
-  <small>Datos de ejemplo</small>
+  <app-treatment-status /> @let schedule = this.schedule();
   <div class="overview">
     <div>
       @if (schedule.first; as first) {
         <b class="number">Día {{ first.count }}</b>
         <p>desde tu primera inyección registrada, el {{ label(first.day) }}</p>
-      } @else {
+      } @else if (treatment.known()) {
         <p>Todavía no hay ninguna inyección registrada.</p>
       }
     </div>
@@ -28,10 +28,12 @@
             }
           }
         </p>
-      } @else {
+      } @else if (treatment.known()) {
         <p>No hay próximas fechas previstas.</p>
       }
-      <a class="lime" routerLink="/registrar/inyeccion">Registrar inyección</a>
+      @if (treatment.known()) {
+        <a class="lime" routerLink="/registrar/inyeccion">Registrar inyección</a>
+      }
       @if (schedule.past) {
         <a routerLink="/tratamiento">{{
           schedule.past === 1
@@ -60,6 +62,7 @@
     }
   </div>
   <section class="card">
+    <small>Datos de ejemplo</small>
     <h2>Diario de hoy</h2>
     <div class="progress">
       <span aria-hidden="true" [style.--fill]="(count / total) * 100 + '%'"
@@ -70,6 +73,7 @@
     <a routerLink="/diario">Abrir el diario</a>
   </section>
   <section class="card">
+    <small>Datos de ejemplo</small>
     <h2>Medidas de este mes</h2>
     <div class="progress">
       <span aria-hidden="true" [style.--fill]="(measures.count / areas) * 100 + '%'"
@@ -86,6 +90,7 @@
     <a routerLink="/registrar/medidas">Registrar medidas</a>
   </section>
   <section class="card">
+    <small>Datos de ejemplo</small>
     <h2>Último peso</h2>
     @if (weight) {
       <b class="number">{{ kg(weight.latest.weightKg) }}</b>
@@ -102,6 +107,7 @@
     <a routerLink="/registrar/peso">Registrar peso</a>
   </section>
   <section class="card">
+    <small>Datos de ejemplo</small>
     <h2>Últimas medidas</h2>
     @if (measures.day) {
       <p>{{ label(measures.day) }}</p>
@@ -127,6 +133,7 @@
     <a routerLink="/cuerpo">Ver todas en Cuerpo</a>
   </section>
   <section class="card full">
+    <small>Datos de ejemplo</small>
     <h2>Diario, últimos 7 días</h2>
     <div class="week">
       @for (d of days; track d.day) {

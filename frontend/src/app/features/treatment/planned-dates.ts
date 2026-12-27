@@ -3,6 +3,8 @@ import { ScreenHeader } from '../../shared/screen-header';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { label } from './dates';
 import { generateDates } from './prescriptions';
+import { SaveStatus } from './treatment-status';
+import { PlannedDose } from './treatment';
 import { TreatmentForm } from './treatment-form';
 
 interface ReviewDay {
@@ -14,11 +16,12 @@ type Fields = typeof empty;
 
 @Component({
   selector: 'app-planned-dates',
-  imports: [ScreenHeader, LeaveDialog],
+  imports: [SaveStatus, ScreenHeader, LeaveDialog],
   templateUrl: './planned-dates.html',
   styleUrls: ['../../shared/form.scss', './layout.scss', './options.scss'],
 })
 export class PlannedDates extends TreatmentForm {
+  protected readonly toggled = signal(false);
   protected readonly added = signal(0);
   protected readonly forms = [
     { id: 'generated', title: 'Generar desde la pauta' },
@@ -30,7 +33,7 @@ export class PlannedDates extends TreatmentForm {
   protected readonly review = computed(() =>
     this.rows().map((row) => ({ ...row, status: this.existing(row.day) })),
   );
-  protected readonly checked = computed(() => this.review().filter((d) => d.checked));
+  protected readonly checked = computed(() => this.review().filter((d) => d.checked && !d.status));
   protected readonly label = label;
   protected readonly plans = computed(() =>
     this.store.plans.map((plan) => {
@@ -54,6 +57,7 @@ export class PlannedDates extends TreatmentForm {
     return Object.values(this.fields).some((fields) => Object.values(fields).some(Boolean));
   }
   protected patch(id: keyof typeof this.fields, key: keyof Fields, value: string) {
+    this.toggled.set(false);
     this.added.set(0);
     this.fields[id][key] = value;
     this.errors[id] = {};
@@ -72,6 +76,7 @@ export class PlannedDates extends TreatmentForm {
     return plan ? (plan.status === 'cancelled' ? 'Cancelada' : 'Ya prevista') : undefined;
   }
   protected submit(id: keyof typeof this.fields) {
+    if (this.saving() || this.failed()) return;
     const { prescription, first, last } = this.fields[id];
     const rx = this.prescription(prescription);
     const { days, errors } = generateDates(rx, first, id === 'manual' ? first : last);
@@ -86,12 +91,15 @@ export class PlannedDates extends TreatmentForm {
         );
         return;
       }
-      if (this.store.addDates(rx, days, 'manual')) {
-        this.added.set(1);
-        this.fields.manual = { ...empty };
-        this.rows.update((rows) =>
-          rows.map((row) => (row.day === first ? { ...row, checked: false } : row)),
-        );
+      const save = this.store.addDates(rx, days, 'manual');
+      if (save) {
+        void this.persist(save, () => {
+          this.added.set(1);
+          this.fields.manual = { ...empty };
+          this.rows.update((rows) =>
+            rows.map((row) => (row.day === first ? { ...row, checked: false } : row)),
+          );
+        });
         return;
       }
       errors.first = this.existing(first);
@@ -101,18 +109,26 @@ export class PlannedDates extends TreatmentForm {
   protected add() {
     const rx = this.prescription(this.fields.generated.prescription);
     const count = this.checked().length;
-    if (
-      rx &&
-      count &&
-      this.store.addDates(
-        rx,
-        this.checked().map((d) => d.day),
-        'generated',
-      )
-    ) {
-      this.added.set(count);
-      this.fields.generated = { ...empty };
-      this.rows.set([]);
-    }
+    if (!rx || !count || this.saving() || this.failed()) return;
+    const save = this.store.addDates(
+      rx,
+      this.checked().map((d) => d.day),
+      'generated',
+    );
+    if (save)
+      void this.persist(save, () => {
+        this.added.set(count);
+        this.fields.generated = { ...empty };
+        this.rows.set([]);
+      });
+  }
+  protected changeStatus(plan: PlannedDose) {
+    if (this.saving() || this.failed()) return;
+    const save = this.store.toggle(plan);
+    if (save)
+      void this.persist(save, () => {
+        this.added.set(0);
+        this.toggled.set(true);
+      });
   }
 }

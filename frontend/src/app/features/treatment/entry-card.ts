@@ -1,8 +1,11 @@
-import { Component, input, output } from '@angular/core';
+import { Component, inject, input, output } from '@angular/core';
 import { Entry, sides, sites } from './treatment';
 import { label } from './dates';
 
+import { SaveStatus } from './treatment-status';
+import { TreatmentStore } from './treatment-store';
 @Component({
+  imports: [SaveStatus],
   selector: 'app-entry-card',
   template: ` @let item = entry();
     @if (item.record; as record) {
@@ -17,13 +20,17 @@ import { label } from './dates';
         <strong>{{ record.doseMg.toLocaleString('es-ES') }} mg</strong>
         <p>{{ sites[record.site] }} {{ sides[record.side] }}</p>
       </div>
-      <button type="button" class="secondary" (click)="open.emit(item)">Editar</button>
+      <app-save-status [row]="record" table="administration" />
+      @if (store.editable(record)) {
+        <button type="button" class="secondary" (click)="open.emit(item)">Editar</button>
+      }
     } @else if (item.plan) {
       <div>
         <h3>{{ date(item.day) }}</h3>
         <p>{{ item.day < today() ? 'Prevista, sin registrar' : 'Inyección prevista' }}</p>
       </div>
-      @if (item.day < today()) {
+      <app-save-status [row]="item.plan" table="planned_dose" />
+      @if (item.day < today() && store.editable(item.plan)) {
         <button type="button" class="secondary" (click)="open.emit(item)">
           Registrar con su fecha real
         </button>
@@ -53,6 +60,7 @@ import { label } from './dates';
   `,
 })
 export class EntryCard {
+  protected readonly store = inject(TreatmentStore);
   readonly entry = input.required<Entry>();
   readonly today = input.required<string>();
   readonly open = output<Entry>();

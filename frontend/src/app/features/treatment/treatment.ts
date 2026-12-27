@@ -15,6 +15,7 @@ export interface PlannedDose {
   prescriptionId: string;
   plannedOn: string;
   source: 'manual' | 'generated';
+  notes?: string;
   status: 'planned' | 'cancelled';
 }
 export const sites = { abdomen: 'Abdomen', thigh: 'Muslo', arm: 'Brazo' };
