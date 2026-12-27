@@ -1,30 +1,32 @@
-import { Component } from '@angular/core';
+import { TreatmentStore } from './treatment-store';
+import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon, IconName } from '../../shared/icon';
 import { ScreenHeader } from '../../shared/screen-header';
 
+import { TreatmentStatus } from './treatment-status';
 @Component({
   selector: 'app-register',
-  imports: [RouterLink, Icon, ScreenHeader],
-  template: ` <app-screen-header
-      heading="Registrar"
-      texture="gradient"
-      subtitle="Datos de ejemplo"
-    />
+  imports: [TreatmentStatus, RouterLink, Icon, ScreenHeader],
+  template: ` <app-screen-header heading="Registrar" texture="gradient" />
+    <app-treatment-status />
     <div class="content">
       @for (row of rows; track row.name) {
-        @if (row.url) {
+        @if (row.url && (row.icon !== 'syringe' || store.known())) {
           <a [routerLink]="row.url">
             <app-icon [name]="row.icon" /><span
               ><strong>{{ row.name }}</strong
-              >{{ row.line }}</span
+              >{{ row.line }}
+              @if (row.icon !== 'syringe' && row.icon !== 'cal') {
+                <small>Datos de ejemplo</small>
+              }</span
             ><app-icon name="right" />
           </a>
         } @else {
           <p>
             <app-icon [name]="row.icon" /><span
               ><strong>{{ row.name }}</strong
-              >En preparación</span
+              >Registro no disponible</span
             >
           </p>
         }
@@ -64,6 +66,10 @@ import { ScreenHeader } from '../../shared/screen-header';
       background: transparent;
       border: 1px solid var(--c-texto-3);
     }
+    small,
+    strong {
+      display: block;
+    }
     strong {
       display: block;
       font-size: 1.25rem;
@@ -97,6 +103,7 @@ import { ScreenHeader } from '../../shared/screen-header';
   `,
 })
 export class Register {
+  protected readonly store = inject(TreatmentStore);
   protected readonly rows: { name: string; icon: IconName; line?: string; url?: string }[] = [
     {
       name: 'Inyección',

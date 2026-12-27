@@ -6,13 +6,23 @@
   [subtitle]="
     current && doseMg
       ? 'Pauta: ' + doseMg.toLocaleString('es-ES') + ' mg cada ' + current.intervalDays + ' días'
-      : 'Datos de ejemplo'
+      : undefined
   "
 />
 @let d = draft();
 @let e = errors();
-<form class="content" novalidate (submit)="$event.preventDefault(); submit()">
-  <div class="stack">
+@if (failed()) {
+  <p role="alert">
+    No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
+  </p>
+}
+<form
+  class="content"
+  [attr.aria-busy]="saving()"
+  novalidate
+  (submit)="$event.preventDefault(); submit()"
+>
+  <div [inert]="saving() || failed()" class="stack">
     <section class="card">
       <h2>Día y hora en que te la pusiste</h2>
       <app-moment [fields]="d" [errors]="e" [zone]="zone" (changed)="patch($event)" />
@@ -47,7 +57,7 @@
       }
     </section>
   </div>
-  <div class="stack">
+  <div [inert]="saving() || failed()" class="stack">
     <section class="card">
       <h2>Dosis administrada</h2>
       @if (doseMg) {
@@ -129,7 +139,7 @@
       }
     </section>
   </div>
-  <section class="card full">
+  <section [inert]="saving() || failed()" class="card full">
     <h2><label for="notes">Observaciones (opcional)</label></h2>
     <textarea
       id="notes"
@@ -143,8 +153,6 @@
       <p role="alert">{{ e.notes }}</p>
     }
   </section>
-  <button class="full" type="submit">
-    {{ original ? 'Aplicar a los datos de ejemplo' : 'Añadir a los datos de ejemplo' }}
-  </button>
+  <button type="submit" class="full" [disabled]="saving()">Guardar</button>
 </form>
 <app-leave-dialog />

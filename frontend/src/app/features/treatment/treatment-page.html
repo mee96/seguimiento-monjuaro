@@ -1,13 +1,8 @@
-<app-screen-header heading="Tratamiento" subtitle="Datos de ejemplo" texture="checks" />
+<app-screen-header heading="Tratamiento" texture="checks" />
 <div class="content">
-  @if (notice === 'edited') {
-    <p role="status" class="card lime full">
-      Cambios aplicados a los datos de ejemplo. Se perderán al recargar.
-    </p>
-  } @else if (notice === 'added') {
-    <p role="status" class="card lime full">
-      Añadida a los datos de ejemplo. Se perderá al recargar.
-    </p>
+  <app-treatment-status class="full" />
+  @if (notice === 'saved') {
+    <p role="status" class="card lime full">Guardado en este dispositivo.</p>
   }
   <div class="stack">
     <section class="card dark">
@@ -19,13 +14,16 @@
         @if (rx.endsOn) {
           <p>Hasta el {{ label(rx.endsOn, { dateStyle: 'long' }) }}</p>
         }
-        <div class="actions">
-          <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
-            Corregir
-          </button>
-          <button type="button" (click)="prescription('replace', rx.id)">Nueva pauta</button>
-        </div>
-      } @else {
+        <app-save-status table="prescription" [row]="rx" />
+        @if (store.editable(rx)) {
+          <div class="actions">
+            <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
+              Corregir
+            </button>
+            <button type="button" (click)="prescription('replace', rx.id)">Nueva pauta</button>
+          </div>
+        }
+      } @else if (store.known()) {
         <p>
           {{
             store.prescriptions().length
@@ -35,7 +33,9 @@
         </p>
         <button type="button" (click)="prescription('create')">Crear pauta</button>
       }
-      <button class="secondary dates" type="button" (click)="dates()">Fechas previstas</button>
+      @if (store.known()) {
+        <button class="secondary dates" type="button" (click)="dates()">Fechas previstas</button>
+      }
     </section>
     <section class="card calendar" aria-label="Calendario">
       <div class="controls">
@@ -65,6 +65,17 @@
         <app-entry-card class="card" [entry]="item" [today]="today" (open)="open($event)" />
       }
     </div>
+    @for (plan of store.plans; track plan.id) {
+      @if (
+        store.status(plan) !== 'synced' &&
+        (plan.status === 'cancelled' || plan.plannedOn >= today || covered().has(plan.id))
+      ) {
+        <div class="card">
+          Fecha {{ plan.status === 'cancelled' ? 'cancelada' : 'prevista' }} del
+          {{ label(plan.plannedOn) }}<app-save-status table="planned_dose" [row]="plan" />
+        </div>
+      }
+    }
     <section class="history">
       <h2>Historial</h2>
       @for (item of history(); track item) {
@@ -84,9 +95,12 @@
                   – {{ label(rx.endsOn, { dateStyle: 'long' }) }}
                 }
               </p>
-              <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
-                Corregir
-              </button>
+              <app-save-status table="prescription" [row]="rx" />
+              @if (store.editable(rx)) {
+                <button type="button" class="secondary" (click)="prescription('edit', rx.id)">
+                  Corregir
+                </button>
+              }
             </div>
           }
         </section>

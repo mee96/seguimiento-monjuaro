@@ -1,4 +1,4 @@
-<app-screen-header heading="Fechas previstas" subtitle="Datos de ejemplo" texture="checks" />
+<app-screen-header heading="Fechas previstas" texture="checks" />
 <div class="content">
   <p class="full">
     Son recordatorios de tu pauta. Una fecha prevista nunca cuenta como inyección puesta.
@@ -6,15 +6,29 @@
   <div class="stack">
     <div role="status">
       @if (added()) {
-        {{ added() }} {{ added() === 1 ? 'fecha añadida' : 'fechas añadidas' }} a los datos de
-        ejemplo.
+        {{ added() }} {{ added() === 1 ? 'fecha añadida' : 'fechas añadidas' }}. Guardado en este
+        dispositivo.
+      } @else if (toggled()) {
+        Guardado en este dispositivo.
       }
     </div>
+    @if (failed()) {
+      <p role="alert">
+        No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
+      </p>
+      <button type="button" [disabled]="saving()" (click)="persist()">Guardar</button>
+    }
     @for (form of forms; track form.id) {
       @let id = form.id;
       @let f = fields[id];
       @let e = errors[id];
-      <form class="card" [id]="id" novalidate (submit)="$event.preventDefault(); submit(id)">
+      <form
+        [inert]="saving() || failed()"
+        class="card"
+        [id]="id"
+        novalidate
+        (submit)="$event.preventDefault(); submit(id)"
+      >
         <h2>{{ form.title }}</h2>
         <label
           >Pauta
@@ -26,7 +40,7 @@
           >
             <option value="">Elige una pauta</option>
             @for (p of store.prescriptions(); track p.id) {
-              <option [value]="p.id">
+              <option [disabled]="!store.editable(p)" [value]="p.id">
                 {{ label(p.startsOn, { dateStyle: 'medium' }) }}
               </option>
             }
@@ -69,23 +83,26 @@
             <p role="alert">{{ e.last }}</p>
           }
         }
-        <button type="submit">
-          {{ id === 'generated' ? 'Ver fechas' : 'Añadir a los datos de ejemplo' }}
+        <button type="submit" [disabled]="saving() || failed()">
+          {{ id === 'generated' ? 'Ver fechas' : 'Guardar' }}
         </button>
         @if (id === 'generated' && review().length) {
           @for (row of review(); track row.day) {
             <label class="option"
               ><input
                 type="checkbox"
-                [checked]="row.checked"
+                [checked]="row.checked && !row.status"
                 [disabled]="!!row.status"
                 (change)="toggle(row)"
               />{{ label(row.day, { dateStyle: 'long' }) }} {{ row.status }}</label
             >
           }
-          <button type="button" [disabled]="!checked().length" (click)="add()">
-            Añadir {{ checked().length }} {{ checked().length === 1 ? 'fecha' : 'fechas' }} a los
-            datos de ejemplo
+          <button
+            type="button"
+            [disabled]="!checked().length || saving() || failed()"
+            (click)="add()"
+          >
+            Guardar {{ checked().length }} {{ checked().length === 1 ? 'fecha' : 'fechas' }}
           </button>
         }
       </form>
@@ -96,7 +113,8 @@
       <div class="card">
         <strong>{{ label(item.plan.plannedOn, { dateStyle: 'long' }) }}</strong>
         <p>{{ item.status }}</p>
-        @if (!item.covered) {
+        <app-save-status table="planned_dose" [row]="item.plan" />
+        @if (!item.covered && store.editable(item.plan)) {
           <button
             [attr.aria-label]="
               (item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha') +
@@ -105,7 +123,8 @@
             "
             class="secondary"
             type="button"
-            (click)="store.toggle(item.plan)"
+            [disabled]="saving() || failed()"
+            (click)="changeStatus(item.plan)"
           >
             {{ item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha' }}
           </button>

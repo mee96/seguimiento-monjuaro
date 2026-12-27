@@ -1,5 +1,5 @@
 import { AppUpdates } from '../../app-updates';
-import { Component, inject, resource } from '@angular/core';
+import { Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SessionService } from '../../core/auth/session.service';
 import { ScreenHeader } from '../../shared/screen-header';
@@ -15,9 +15,10 @@ import { ENTRIES } from '../diary/entries';
 import { TreatmentStore } from '../treatment/treatment-store';
 import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from './summaries';
 
+import { TreatmentStatus } from '../treatment/treatment-status';
 @Component({
   selector: 'app-home',
-  imports: [RouterLink, ScreenHeader, SignOut],
+  imports: [TreatmentStatus, RouterLink, ScreenHeader, SignOut],
   templateUrl: './home.html',
   styleUrls: ['../treatment/layout.scss', './home.scss'],
 })
@@ -25,15 +26,13 @@ export class Home {
   protected readonly updates = inject(AppUpdates);
   private readonly session = inject(SessionService);
   protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });
-  private readonly treatment = inject(TreatmentStore);
+  protected readonly treatment = inject(TreatmentStore);
   private readonly weights = inject(WeightStore);
   protected readonly zone = this.weights.zone();
   protected readonly today = inject(TODAY)();
   protected readonly month = label(this.today, { month: 'long' });
-  protected readonly schedule = treatmentSummary(
-    this.today,
-    this.treatment.plans,
-    this.treatment.records(),
+  protected readonly schedule = computed(() =>
+    treatmentSummary(this.today, this.treatment.plans, this.treatment.records()),
   );
   protected readonly days = diaryWeek(this.today, inject(ENTRIES)());
   protected readonly count = this.days[this.days.length - 1].count;

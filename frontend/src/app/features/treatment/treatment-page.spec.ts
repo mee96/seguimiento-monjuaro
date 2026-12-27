@@ -1,14 +1,18 @@
+import { SYNC_TRANSPORT } from '../../core/sync/sync.service';
+import { FakeServer } from '../../core/sync/testing/fake-server';
+import { administration } from './mapping';
+import { treatmentProviders, loaded, settle } from './treatment-testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { SessionService } from '../../core/auth/session.service';
+
 import { Injection } from './injection';
 import { TreatmentPage } from './treatment-page';
-import { TreatmentStore } from './treatment-store';
 
-it('formats fractional doses on both screens and announces edits', () => {
+it('formats fractional doses on both screens and announces edits', async () => {
   let info: unknown;
   TestBed.configureTestingModule({
     providers: [
+      ...treatmentProviders(),
       {
         provide: Router,
         useValue: {
@@ -18,11 +22,11 @@ it('formats fractional doses on both screens and announces edits', () => {
           },
         },
       },
-      { provide: SessionService, useValue: { state: 'ready' } },
     ],
   });
-  const store = TestBed.inject(TreatmentStore);
-  store.prescriptions()[0].doseMg = 0.5;
+  const store = await loaded();
+  const server = TestBed.inject(SYNC_TRANSPORT) as FakeServer;
+  server.touch('prescription', 'sample', { dose_mg: 0.5 });
   const record = {
     ...store.records()[0],
     id: 'fraction',
@@ -30,20 +34,25 @@ it('formats fractional doses on both screens and announces edits', () => {
     doseMg: 0.5,
     prescribedDoseMg: 0.5,
   };
-  store.apply(record);
+  server.seed('administration', administration.write(record));
+  await store.reload();
   info = { edit: record.id };
   const form = TestBed.createComponent(Injection);
   form.detectChanges();
   const root = form.nativeElement as HTMLElement;
   expect(root.textContent).toContain('Pauta: 0,5 mg cada 7 días');
   expect(root.textContent).toContain('La de tu pauta · 0,5 mg');
+  const notes = root.querySelector<HTMLTextAreaElement>('#notes')!;
+  notes.value = 'Ejemplo';
+  notes.dispatchEvent(new Event('input'));
   root.querySelector('form')?.dispatchEvent(new Event('submit'));
-  expect(info).toBe('edited');
+  await settle();
+  expect(info).toBe('saved');
   const page = TestBed.createComponent(TreatmentPage);
   page.detectChanges();
   const content = page.nativeElement as HTMLElement;
   expect(content.textContent).toContain('0,5 mg cada 7 días');
   expect(content.querySelector('[role=status]')?.textContent?.trim()).toBe(
-    'Cambios aplicados a los datos de ejemplo. Se perderán al recargar.',
+    'Guardado en este dispositivo.',
   );
 });

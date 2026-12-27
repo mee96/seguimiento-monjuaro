@@ -1,7 +1,17 @@
-<app-screen-header heading="Pauta" subtitle="Datos de ejemplo" texture="checks" />
+<app-screen-header heading="Pauta" texture="checks" />
 @let e = errors();
-<form class="content" novalidate (submit)="$event.preventDefault(); submit()">
-  <div class="full">
+@if (failed()) {
+  <p role="alert">
+    No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
+  </p>
+}
+<form
+  class="content"
+  [attr.aria-busy]="saving()"
+  novalidate
+  (submit)="$event.preventDefault(); submit()"
+>
+  <div [inert]="saving() || failed()" class="full">
     <p>Copia la pauta que te ha indicado tu médico. La app no la calcula ni la recomienda.</p>
     @if (change.mode === 'edit') {
       <p>
@@ -10,7 +20,7 @@
     }
   </div>
   @for (group of groups; track group) {
-    <div class="card">
+    <div [inert]="saving() || failed()" class="card">
       @for (field of group; track field.key) {
         <label
           >{{ field.text }}
@@ -29,7 +39,7 @@
       }
     </div>
   }
-  <div class="card full">
+  <div [inert]="saving() || failed()" class="card full">
     <label
       >Notas (opcional)<textarea
         #notes
@@ -45,7 +55,7 @@
     }
   </div>
   @if (replacement(); as previous) {
-    <div class="card full" aria-live="polite">
+    <div [inert]="saving() || failed()" class="card full" aria-live="polite">
       @if (previous.unchanged) {
         <strong>La pauta anterior ya termina el {{ label(previous.end) }}.</strong>
       } @else {
@@ -82,10 +92,6 @@
       }
     </div>
   }
-  <button type="submit" class="full">
-    {{
-      change.mode === 'edit' ? 'Aplicar a los datos de ejemplo' : 'Añadir a los datos de ejemplo'
-    }}
-  </button>
+  <button type="submit" class="full" [disabled]="saving()">Guardar</button>
 </form>
 <app-leave-dialog />

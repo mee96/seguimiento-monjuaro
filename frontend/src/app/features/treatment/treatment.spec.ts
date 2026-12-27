@@ -1,3 +1,4 @@
+import { treatmentProviders, loaded, settle } from './treatment-testing';
 import { TestBed } from '@angular/core/testing';
 import { instants, local, shift } from './dates';
 import {
@@ -10,7 +11,7 @@ import {
   PlannedDose,
   validate,
 } from './treatment';
-import { NOW, TreatmentStore, ZONE } from './treatment-store';
+import { NOW, ZONE } from './treatment-store';
 
 const madrid = 'Europe/Madrid';
 const fixed = new Date('2027-12-01T10:00:00Z');
@@ -117,14 +118,15 @@ describe('Treatment examples', () => {
   function setup() {
     TestBed.configureTestingModule({
       providers: [
+        ...treatmentProviders(),
         { provide: NOW, useValue: () => fixed },
         { provide: ZONE, useValue: () => madrid },
       ],
     });
-    return TestBed.inject(TreatmentStore);
+    return loaded();
   }
-  it('marks actual, past, planned, today and combined days, leaving covered dates blank', () => {
-    const store = setup();
+  it('marks actual, past, planned, today and combined days, leaving covered dates blank', async () => {
+    const store = await setup();
     const today = store.today();
     const cell = (delta: number) => calendarDay(shift(today, delta), today, store.items());
     expect(cell(-23)).toMatchObject({ filled: true, mark: '✓', enabled: true });
@@ -151,8 +153,8 @@ describe('Treatment examples', () => {
       name: '1 de diciembre, inyección administrada, inyección prevista, hoy',
     });
   });
-  it('excludes cancelled and covered dates and preserves the prescription snapshot on edit', () => {
-    const store = setup();
+  it('excludes cancelled and covered dates and preserves the prescription snapshot on edit', async () => {
+    const store = await setup();
     const plans = structuredClone(store.plans);
     const [first, late] = store.records();
     expect(openDates(plans, store.records()).map((p) => p.id)).toEqual([
@@ -164,13 +166,17 @@ describe('Treatment examples', () => {
       'p8',
     ]);
     expect(openDates(plans, store.records(), late.id)[0].id).toBe(late.plannedDoseId);
-    store.apply({
-      ...first,
-      prescribedDoseMg: 3,
-      doseMg: 2,
-      doseNote: 'Ejemplo',
-      administeredAt: fixed.toISOString(),
-    });
+    await store.injection(
+      {
+        ...first,
+        prescribedDoseMg: 3,
+        doseMg: 2,
+        doseNote: 'Ejemplo',
+        administeredAt: fixed.toISOString(),
+      },
+      first,
+    )!();
+    await settle();
     expect(store.records()[0].prescribedDoseMg).toBe(1);
     expect(store.records()).toHaveLength(3);
     expect(store.plans).toEqual(plans);
