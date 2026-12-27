@@ -7,6 +7,7 @@ import { label } from '../../shared/dates';
 import { SignOut } from '../sign-out';
 import { MeasurementStore } from '../body/measurement-store';
 import { zones, change, cm } from '../body/measurements';
+import { ReadStatus } from '../../shared/sync-status';
 import { WeightStore } from '../body/weight-store';
 import { dateOf, kg } from '../body/weight';
 import { shortDay, TODAY } from '../diary/dates';
@@ -18,7 +19,7 @@ import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from '
 import { TreatmentStatus } from '../treatment/treatment-status';
 @Component({
   selector: 'app-home',
-  imports: [TreatmentStatus, RouterLink, ScreenHeader, SignOut],
+  imports: [ReadStatus, TreatmentStatus, RouterLink, ScreenHeader, SignOut],
   templateUrl: './home.html',
   styleUrls: ['../treatment/layout.scss', './home.scss'],
 })
@@ -27,7 +28,7 @@ export class Home {
   private readonly session = inject(SessionService);
   protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });
   protected readonly treatment = inject(TreatmentStore);
-  private readonly weights = inject(WeightStore);
+  protected readonly weights = inject(WeightStore);
   protected readonly zone = this.weights.zone();
   protected readonly today = inject(TODAY)();
   protected readonly month = label(this.today, { month: 'long' });
@@ -39,7 +40,10 @@ export class Home {
   protected readonly total = sections.length;
   protected readonly areas = zones.length;
   protected readonly measures = measurementSummary(this.today, inject(MeasurementStore).rows());
-  protected readonly weight = weightSummary(this.weights.firsts());
+  protected readonly weight = computed(() => weightSummary(this.weights.firsts()));
+  constructor() {
+    this.weights.start();
+  }
   protected readonly shortDay = shortDay;
   protected readonly label = label;
   protected readonly dateOf = dateOf;

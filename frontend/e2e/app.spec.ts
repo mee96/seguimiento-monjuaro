@@ -243,3 +243,63 @@ test('loading, first offline read and pending injection', async ({ page }) => {
   await button(page, 'Mes').click();
   await expect(page.getByRole('button', { name: /hoy, día de inyección/ })).toBeVisible();
 });
+
+test('a pending weigh-in is visible in Cuerpo and Inicio', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Registrar peso' }).click();
+  await button(page, 'Ahora').click();
+  await button(page, 'Solo peso').click();
+  await button(page, 'Báscula del gimnasio').click();
+  await page.getByLabel('Peso (kg)').fill('71,25');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/body_reading*', async (route) => {
+    if (route.request().method() === 'POST') await gate;
+    await route.fallback();
+  });
+  try {
+    await button(page, 'Guardar').click();
+    await expect(page.getByText('Guardado en este dispositivo.', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Guardado en este dispositivo. Pendiente de enviar.'),
+    ).toBeVisible();
+    await check(page, 'Cuerpo');
+    await widths(page);
+    await navigate(page, 'Inicio');
+    await expect(page.getByText('71,25 kg', { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
+  await navigate(page, 'Cuerpo');
+  await expect(page.getByText(/Pendiente de enviar/)).toHaveCount(0);
+  await expect(heading(page, '71,25 kg')).toBeVisible();
+});
+test('failed weight read leaves treatment available', async ({ page }) => {
+  await page.route('**/rest/v1/body_reading*', (route) =>
+    route.fulfill({ json: [{ id: 'invalid' }] }),
+  );
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Registrar inyección' })).toBeVisible();
+  await navigate(page, 'Cuerpo');
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.getByText('Todavía no hay pesajes.')).toHaveCount(0);
+  await check(page, 'Cuerpo');
+  await widths(page);
+});
+test('failed treatment read leaves weight available', async ({ page }) => {
+  await page.route('**/rest/v1/prescription*', (route) =>
+    route.fulfill({ json: [{ id: 'invalid' }] }),
+  );
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
+});

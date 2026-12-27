@@ -1,5 +1,10 @@
-<app-screen-header heading="Cuerpo" subtitle="Datos de ejemplo" texture="gradient" />
+<app-screen-header heading="Cuerpo" texture="gradient" />
 <div class="content">
+  @let base = store.firsts()[0]; @let latest = store.firsts().at(-1);
+  @if (info === 'saved') {
+    <p role="status">Guardado en este dispositivo.</p>
+  }
+  <app-read-status [store]="store" />
   @if (info === 'added') {
     <p role="status">Añadido a los datos de ejemplo. Se perderá al recargar.</p>
   }
@@ -25,6 +30,7 @@
     </div>
     <section class="card">
       <h2>Medidas</h2>
+      <small>Datos de ejemplo</small>
       <button routerLink="/registrar/medidas">Registrar medidas</button>
     </section>
   </div>
@@ -75,10 +81,10 @@
   </div>
   <h2>Pesajes</h2>
   <div class="grid">
-    @for (group of history; track group.items[0].id) {
+    @for (group of history(); track group.items[0].id) {
       <article class="card">
         <h3>{{ group.summary }}</h3>
-        @if (group.items.length > 1) {
+        @if (store.known() && group.items.length > 1) {
           <p>Variabilidad observada: {{ kg(group.spread) }}</p>
         }
         @for (r of group.items; track r.id) {
@@ -90,7 +96,7 @@
                   {{ kg(r.weightKg) }} · {{ r.isRepeat ? 'Segunda toma seguida' : 'Primera toma' }}
                 </p>
               }
-              <p>{{ methods[r.method] }} · {{ r.deviceId ? scales.gym : scales.none }}</p>
+              <p>{{ methods[r.method] }} · {{ store.scale(r) }}</p>
             </div>
 
             @if (r === base || r.isHistorical || r.notes) {
@@ -123,19 +129,30 @@
                 }
               </div>
             }
-            <button
-              class="secondary"
-              routerLink="/registrar/peso"
-              [info]="{ edit: r.id }"
-              [attr.aria-label]="'Editar ' + timestamp(r)"
-            >
-              Editar
-            </button>
+            <app-save-status [store]="store" table="body_reading" [row]="r" />
+            @if (store.rejectedDevice(r); as device) {
+              <div>
+                <strong>{{ device.name }}</strong>
+                <app-save-status [store]="store" table="device" [row]="device" />
+              </div>
+            }
+            @if (store.editable(r)) {
+              <button
+                class="secondary"
+                routerLink="/registrar/peso"
+                [info]="{ edit: r.id }"
+                [attr.aria-label]="'Editar ' + timestamp(r)"
+              >
+                Editar
+              </button>
+            }
           </section>
         }
       </article>
     } @empty {
-      <p>Todavía no hay pesajes.</p>
+      @if (store.known()) {
+        <p>Todavía no hay pesajes.</p>
+      }
     }
   </div>
 </div>

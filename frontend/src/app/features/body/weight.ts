@@ -72,7 +72,12 @@ export function first(r: Timed) {
 export function dateOf(r: Reading, zone: string) {
   return label(local(new Date(r.measuredAt), zone).day);
 }
-function parent<T extends Timed>(rows: T[], r: Timed, zone: string) {
+export function measuredInstant(moment: number, original?: Reading) {
+  return original && Math.floor(Date.parse(original.measuredAt) / 60000) === moment / 60000
+    ? original.measuredAt
+    : new Date(moment).toISOString();
+}
+export function parent<T extends Timed>(rows: T[], r: Pick<Timed, 'measuredAt'>, zone: string) {
   const day = local(new Date(r.measuredAt), zone).day;
   return rows
     .slice()
@@ -101,7 +106,14 @@ export function groups(rows: Reading[], zone: string) {
     };
   }).reverse();
 }
-export function validate(d: Draft, rows: Reading[], zone: string, now: Date, id: string) {
+export function validate(
+  d: Draft,
+  rows: Reading[],
+  zone: string,
+  now: Date,
+  id: string,
+  original?: Reading,
+) {
   const { moment, errors: timeErrors } = validateMoment(d, zone, now);
   const errors: Errors = { ...timeErrors };
   if (!d.method) errors.method = 'Elige el tipo de pesaje.';
@@ -141,7 +153,7 @@ export function validate(d: Draft, rows: Reading[], zone: string, now: Date, id:
   if (moment !== undefined) {
     const candidate = {
       id,
-      measuredAt: new Date(moment).toISOString(),
+      measuredAt: measuredInstant(moment, original),
       isRepeat: d.isRepeat,
       isHistorical: d.isHistorical,
     };

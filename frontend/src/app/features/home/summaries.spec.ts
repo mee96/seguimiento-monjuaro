@@ -1,3 +1,7 @@
+import { seedWeights } from '../body/weight-testing';
+import { treatmentProviders, settle } from '../treatment/treatment-testing';
+import { SYNC_TRANSPORT } from '../../core/sync/sync.service';
+import { FakeServer } from '../../core/sync/testing/fake-server';
 import { TestBed } from '@angular/core/testing';
 import { Measurement, ZoneId } from '../body/measurements';
 import { WeightStore } from '../body/weight-store';
@@ -6,6 +10,13 @@ import { sampleRecord } from '../treatment/treatment-testing';
 import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from './summaries';
 
 const today = '2027-01-01';
+async function weights() {
+  TestBed.configureTestingModule({ providers: treatmentProviders() });
+  seedWeights(TestBed.inject(SYNC_TRANSPORT) as FakeServer, today, 'UTC');
+  const store = TestBed.inject(WeightStore);
+  await store.reload();
+  return store;
+}
 function plan(plannedOn: string): PlannedDose {
   return { plannedOn, id: plannedOn, prescriptionId: 'rx', status: 'planned', source: 'manual' };
 }
@@ -94,17 +105,21 @@ describe('Home body summaries', () => {
     expect(result.latest[0].base?.measuredOn).toBe('2026-12-31');
     expect(result.latest[1].base).toBe(result.latest[1].latest);
   });
-  it('uses only first readings and suppresses a comparison with itself', () => {
-    const store = TestBed.inject(WeightStore);
+  it('uses only first readings and suppresses a comparison with itself', async () => {
+    const store = await weights();
     expect(weightSummary([])).toBeUndefined();
     const [base, latest] = store.firsts();
-    store.apply({ ...latest, isRepeat: true });
+    await store.prepare({ ...latest, isRepeat: true }, latest)!();
+    await settle();
     expect(weightSummary(store.firsts())).toEqual({ latest: base, comparison: undefined });
-    for (const row of store.rows()) store.apply({ ...row, isHistorical: true });
+    for (const row of store.rows().filter((r) => !r.isHistorical)) {
+      await store.prepare({ ...row, isHistorical: true }, row)!();
+      await settle();
+    }
     expect(weightSummary(store.firsts())).toBeUndefined();
   });
-  it('reports the signed weight change using decimal comma', () => {
-    const rows = TestBed.inject(WeightStore).firsts();
+  it('reports the signed weight change using decimal comma', async () => {
+    const rows = (await weights()).firsts();
     expect(weightSummary(rows)).toEqual({
       latest: rows[1],
       comparison: { base: rows[0], delta: '−0,8 kg' },

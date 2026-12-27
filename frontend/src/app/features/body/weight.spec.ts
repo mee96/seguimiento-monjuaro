@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { treatmentProviders } from '../treatment/treatment-testing';
 import { BodyPage } from './body-page';
 import { MeasurementStore } from './measurement-store';
 import { WeightStore } from './weight-store';
@@ -105,14 +106,15 @@ describe('Weigh-ins', () => {
   });
 });
 
-it('renders an empty history without a zero or a latest weight', () => {
+it('renders an empty history without a zero or a latest weight', async () => {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: MeasurementStore, useValue: { rows: () => [] } },
-      { provide: WeightStore, useValue: { zone: () => zone, firsts: () => [], rows: () => [] } },
+      ...treatmentProviders(),
     ],
   });
+  await TestBed.inject(WeightStore).reload();
   const fixture = TestBed.createComponent(BodyPage);
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
