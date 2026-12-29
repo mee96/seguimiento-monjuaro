@@ -2,7 +2,7 @@ import { Component, inject, input, output } from '@angular/core';
 import { Entry, sides, sites } from './treatment';
 import { label } from './dates';
 
-import { SaveStatus } from './treatment-status';
+import { SaveStatus } from '../../shared/sync-status';
 import { TreatmentStore } from './treatment-store';
 @Component({
   imports: [SaveStatus],
@@ -20,7 +20,7 @@ import { TreatmentStore } from './treatment-store';
         <strong>{{ record.doseMg.toLocaleString('es-ES') }} mg</strong>
         <p>{{ sites[record.site] }} {{ sides[record.side] }}</p>
       </div>
-      <app-save-status [row]="record" table="administration" />
+      <app-save-status [store]="store" [row]="record" table="administration" />
       @if (store.editable(record)) {
         <button type="button" class="secondary" (click)="open.emit(item)">Editar</button>
       }
@@ -29,7 +29,7 @@ import { TreatmentStore } from './treatment-store';
         <h3>{{ date(item.day) }}</h3>
         <p>{{ item.day < today() ? 'Prevista, sin registrar' : 'Inyección prevista' }}</p>
       </div>
-      <app-save-status [row]="item.plan" table="planned_dose" />
+      <app-save-status [store]="store" [row]="item.plan" table="planned_dose" />
       @if (item.day < today() && store.editable(item.plan)) {
         <button type="button" class="secondary" (click)="open.emit(item)">
           Registrar con su fecha real

@@ -1,3 +1,8 @@
+import { SYNC_TRANSPORT } from './core/sync/sync.service';
+import { FakeServer } from './core/sync/testing/fake-server';
+import { seedWeights } from './features/body/weight-testing';
+import { local } from './shared/dates';
+import { NOW, ZONE } from './shared/clock';
 import { transportProviders, settle } from './features/treatment/treatment-testing';
 import { storeFakeSession } from './core/auth/testing/fake-supabase';
 import { SwUpdate, VersionEvent, UnrecoverableStateEvent } from '@angular/service-worker';
@@ -56,6 +61,12 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
       { provide: NOW_SECONDS, useValue: () => now },
     ],
   });
+  const zone = TestBed.inject(ZONE)();
+  seedWeights(
+    TestBed.inject(SYNC_TRANSPORT) as FakeServer,
+    local(TestBed.inject(NOW)(), zone).day,
+    zone,
+  );
   const router = TestBed.inject(Router);
   const fixture = TestBed.createComponent(App);
   const session = TestBed.inject(SessionService);
@@ -114,7 +125,7 @@ describe('Navigation', () => {
     expect(button('Subir 0,1 kg').disabled).toBe(true);
     button('Con bioimpedancia').click();
     await stable();
-    button('Añadir a los datos de ejemplo').click();
+    button('Guardar').click();
     await stable();
     expect(app.querySelectorAll('[role=alert]')).toHaveLength(5);
     expect(document.activeElement).toBe(app.querySelector('.days button'));
@@ -150,17 +161,18 @@ describe('Navigation', () => {
     expect(app.querySelector<HTMLInputElement>(fat)?.value).toBe('30.5');
     button('Solo peso').click();
     await stable();
-    button('Añadir a los datos de ejemplo').click();
+    button('Guardar').click();
     await stable();
     expect(router.url).toBe('/cuerpo');
-    expect(app.textContent).toContain('Añadido a los datos de ejemplo.');
+    expect(app.textContent).toContain('Guardado en este dispositivo.');
     expect(app.querySelector('article')?.textContent).not.toContain('Estimaciones');
     app.querySelector<HTMLButtonElement>('article button')?.click();
     await stable();
     expect(app.querySelector<HTMLInputElement>('#weight')?.value).toBe('72,2');
-    button('Aplicar a los datos de ejemplo').click();
+    input('#notes', 'Nota editada');
+    button('Guardar').click();
     await stable();
-    expect(app.textContent).toContain('Cambios aplicados a los datos de ejemplo.');
+    expect(app.textContent).toContain('Guardado en este dispositivo.');
   });
   it.each(pages)('renders %s with its title and current link', async (url, title) => {
     const app = await render(url);

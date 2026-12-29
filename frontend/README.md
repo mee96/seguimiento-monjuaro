@@ -1,7 +1,19 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct example measurements for one or more zones on a local calendar day. Changes live in memory until reload. The app shell provides bottom navigation
-on phones and tablets and a side rail from 1024 px. Diary, weight and measurements still use examples.
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct example measurements for one or more zones on a local calendar day. Measurement changes live in memory until reload. The app shell provides bottom navigation
+on phones and tablets and a side rail from 1024 px. Diary and measurements still use examples.
+
+- The weight card in Inicio, Cuerpo and Peso read `body_reading` and `device`
+  together, independently of treatment. With a ready session you can add a
+  weigh-in even after starting offline. A repeat needs a known earlier first
+  reading on that local day. The baseline, latest weight, comparisons and
+  empty history wait for a complete read in the current session.
+- The oldest active gym scale is reused. If none is known, the outbox queues
+  the scale before the reading. Separate scales created offline keep their
+  identities. Editing sends only changed columns and keeps the original instant
+  when its displayed date and time are unchanged.
+- A second edit during transmission of the first can conflict with your own
+  change. Use invented data until version selection is available.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
   injection form, Tratamiento calendar and history. At `/tratamiento/pauta` you
@@ -29,7 +41,7 @@ on phones and tablets and a side rail from 1024 px. Diary, weight and measuremen
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
   `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
-- The lazy home screen in `src/app/features/home/` summarises connected treatment data alongside example diary, weight and measurement cards. Only its header moves, respecting reduced motion.
+- The lazy home screen in `src/app/features/home/` summarises connected treatment and weight data alongside example diary and measurement cards. Only its header moves, respecting reduced motion.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.
@@ -106,7 +118,7 @@ using the output for anything else.
 
 Chromium and WebKit run at 390 × 844 with touch and at 1280 × 900. The tests
 exercise password and code sign-in, redirects, navigation and sign-out with
-mocked Auth and treatment responses. They register an injection offline, check the pending status and verify the updates in Inicio and Mes. They check horizontal overflow at 320, 360, 768, 1024 and 1280 px and at 360 px with 200% root text. They run axe on loading, offline and pending states, both
+mocked Auth, treatment and weight responses. They also check a pending weigh-in in Cuerpo and Inicio, accessibility after a failed weight read and independent failures of the two stores. They register an injection offline, check the pending status and verify the updates in Inicio and Mes. They check horizontal overflow at 320, 360, 768, 1024 and 1280 px and at 360 px with 200% root text. They run axe on loading, offline and pending states, both
 sign-in steps and each main screen. Only Chromium tests offline startup with
 the service worker.
 

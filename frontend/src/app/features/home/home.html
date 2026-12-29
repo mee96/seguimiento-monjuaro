@@ -90,9 +90,15 @@
     <a routerLink="/registrar/medidas">Registrar medidas</a>
   </section>
   <section class="card">
-    <small>Datos de ejemplo</small>
-    <h2>Último peso</h2>
-    @if (weight) {
+    <h2>{{ weights.known() ? 'Último peso' : 'Peso' }}</h2>
+    @if (
+      weights.problem() === 'error' ||
+      weights.loading() !== treatment.loading() ||
+      weights.problem() !== treatment.problem()
+    ) {
+      <app-read-status [store]="weights" />
+    }
+    @if (weight(); as weight) {
       <b class="number">{{ kg(weight.latest.weightKg) }}</b>
       <p>{{ dateOf(weight.latest, zone) }}</p>
       @if (weight.comparison; as comparison) {
@@ -101,8 +107,11 @@
           {{ comparison.delta }}
         </p>
       }
-    } @else {
+    } @else if (weights.known()) {
       <p>Sin registrar</p>
+    }
+    @if (!weights.known() && weights.rows().length) {
+      <a routerLink="/cuerpo">Ver pesajes disponibles</a>
     }
     <a routerLink="/registrar/peso">Registrar peso</a>
   </section>

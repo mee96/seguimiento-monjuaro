@@ -14,8 +14,12 @@ import { ScreenHeader } from '../../shared/screen-header';
 import { Moment } from '../../shared/moment';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { validateMoment } from '../../shared/dates';
+import { Save } from '../../shared/record-store';
+import { ReadStatus } from '../../shared/sync-status';
 import { WeightStore } from './weight-store';
 import {
+  parent,
+  measuredInstant,
   draft,
   Draft,
   Errors,
@@ -31,7 +35,7 @@ import {
 
 @Component({
   selector: 'app-weigh-in',
-  imports: [ScreenHeader, Moment, LeaveDialog],
+  imports: [ReadStatus, ScreenHeader, Moment, LeaveDialog],
   templateUrl: './weigh-in.html',
   styleUrls: ['../../shared/form.scss', './weigh-in.scss'],
 })
@@ -46,6 +50,30 @@ export class WeighIn {
   private readonly info = this.router.currentNavigation()?.extras.info as
     { edit?: string } | undefined;
   protected readonly original = this.store.rows().find((r) => r.id === this.info?.edit);
+  constructor() {
+    this.store.start();
+  }
+  protected readonly unavailable = computed(
+    () =>
+      !!this.info?.edit &&
+      (!this.original ||
+        !this.store.rows().some((r) => r.id === this.original?.id && this.store.editable(r))),
+  );
+  protected readonly saving = signal(false);
+  protected readonly failed = signal(false);
+  private pending?: Save;
+  protected readonly needsConnection = computed(() => {
+    if (this.store.known()) return false;
+    const moment = validateMoment(this.fields(), this.zone, this.store.now()).moment;
+    return (
+      moment === undefined ||
+      !parent(
+        this.store.rows().filter((r) => r.id !== this.id),
+        { measuredAt: measuredInstant(moment, this.original) },
+        this.zone,
+      )
+    );
+  });
   private readonly id = this.original?.id ?? crypto.randomUUID();
   private readonly initial = draft(this.zone, this.original);
   protected readonly fields = signal(this.initial);
@@ -83,10 +111,17 @@ export class WeighIn {
     if (value !== null) this.patch({ weightKg: decimal((Math.round(value * 100) + delta) / 100) });
   }
   private check() {
-    return validate(this.fields(), this.store.rows(), this.zone, this.store.now(), this.id);
+    return validate(
+      this.fields(),
+      this.store.rows(),
+      this.zone,
+      this.store.now(),
+      this.id,
+      this.original,
+    );
   }
-  protected submit() {
-    if (this.submitted) return;
+  protected async submit() {
+    if (this.submitted || this.saving() || this.unavailable()) return;
     const { errors, reading } = this.check();
     this.errors.set(errors);
     if (!reading) {
@@ -96,11 +131,20 @@ export class WeighIn {
       );
       return;
     }
+    this.saving.set(true);
+    try {
+      this.pending ??= this.store.prepare(reading, this.original);
+      await this.pending?.();
+    } catch {
+      this.failed.set(true);
+      this.saving.set(false);
+      return;
+    }
     this.submitted = true;
-    this.store.apply(reading);
-    void this.router.navigateByUrl('/cuerpo', { info: this.original ? 'edited' : 'added' });
+    void this.router.navigateByUrl('/cuerpo', { info: this.pending ? 'saved' : undefined });
   }
   canLeave() {
+    if (!this.submitted && this.saving() && this.session.state === 'ready') return false;
     return (
       this.submitted ||
       this.session.state !== 'ready' ||

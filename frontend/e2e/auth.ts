@@ -68,6 +68,33 @@ export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
         },
       ],
       administration: [],
+      device: [
+        {
+          id: '00000000-0000-4000-8000-000000000004',
+          version: 1,
+          kind: 'gym_scale',
+          active: true,
+          name: 'Báscula del gimnasio',
+          created_at: '2020-01-01T10:00:00Z',
+        },
+      ],
+      body_reading: [
+        {
+          id: '00000000-0000-4000-8000-000000000005',
+          version: 1,
+          device_id: '00000000-0000-4000-8000-000000000004',
+          measured_at: '2020-01-02T10:00:34+00:00',
+          method: 'weight_only',
+          weight_kg: '70.50',
+          fat_pct: null,
+          muscle_kg: null,
+          water_pct: null,
+          visceral_fat: null,
+          is_historical: false,
+          is_repeat: false,
+          notes: null,
+        },
+      ],
     };
     let signedIn = false;
     let challenged = false;
@@ -103,11 +130,15 @@ export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
       }
       if (url.origin === 'https://example.invalid') {
         const table = url.pathname.match(
-          /^\/rest\/v1\/(prescription|planned_dose|administration)$/,
+          /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading)$/,
         )?.[1];
         if (signedIn && table && request.method() === 'GET')
           return route.fulfill({ json: tables[table] });
-        if (signedIn && table === 'administration' && request.method() === 'POST') {
+        if (
+          signedIn &&
+          (table === 'administration' || table === 'body_reading' || table === 'device') &&
+          request.method() === 'POST'
+        ) {
           const row = { ...request.postDataJSON(), version: 1 };
           tables[table].push(row);
           return route.fulfill({ status: 201, json: [row] });

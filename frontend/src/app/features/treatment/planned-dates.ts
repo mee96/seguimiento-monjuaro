@@ -3,7 +3,7 @@ import { ScreenHeader } from '../../shared/screen-header';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { label } from './dates';
 import { generateDates } from './prescriptions';
-import { SaveStatus } from './treatment-status';
+import { SaveStatus } from '../../shared/sync-status';
 import { PlannedDose } from './treatment';
 import { TreatmentForm } from './treatment-form';
 

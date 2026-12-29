@@ -113,7 +113,7 @@
       <div class="card">
         <strong>{{ label(item.plan.plannedOn, { dateStyle: 'long' }) }}</strong>
         <p>{{ item.status }}</p>
-        <app-save-status table="planned_dose" [row]="item.plan" />
+        <app-save-status [store]="store" table="planned_dose" [row]="item.plan" />
         @if (!item.covered && store.editable(item.plan)) {
           <button
             [attr.aria-label]="
