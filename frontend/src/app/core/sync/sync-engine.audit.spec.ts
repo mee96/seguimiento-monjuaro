@@ -962,3 +962,134 @@ describe('SupabaseTransport, audit regressions', () => {
     expect(pages.ranges).toEqual(['0-999', '1000-1999']);
   });
 });
+
+describe('SyncEngine, keeping the server version when the server moved on', () => {
+  const OTHER_DAY = '66666666-6666-4666-8666-666666666666';
+  const NEWER_DAY = '77777777-7777-4777-8777-777777777777';
+
+  /** v1 on the server, changed by another device to v2, her change on v1: a conflict with v2. */
+  async function changedConflict(options: Options = {}) {
+    const server = options.server ?? new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1 });
+    server.touch('diary_day', DAY, { mood: 2 });
+    const tab = await setup({ ...options, server });
+    const opId = await tab.engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    await tab.engine.flush();
+    expect(tab.engine.conflicts()[0]).toMatchObject({ opId, server: { version: 2 } });
+    return { ...tab, opId };
+  }
+
+  it('does not drop her change when the server changed again while she chose', async () => {
+    const { engine, server, opId } = await changedConflict();
+    const seen = revOf(engine, opId);
+    server.touch('diary_day', DAY, { mood: 5 }); // another device: v3
+    await expect(engine.resolveKeepServer(opId, seen)).rejects.toThrow(
+      new SyncError('conflict-changed'),
+    );
+    expect(engine.pendingSummary()).toHaveLength(1);
+    expect(engine.conflicts()[0]).toMatchObject({
+      opId,
+      type: 'changed',
+      local: { mood: 4 },
+      server: { mood: 5, version: 3 },
+    });
+    expect(revOf(engine, opId)).toBeGreaterThan(seen);
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 5, version: 3 });
+    // Shown the new version, her choice applies.
+    await engine.resolveKeepServer(opId, revOf(engine, opId));
+    expect(engine.pendingSummary()).toEqual([]);
+  });
+
+  it('keeps her change when the row was deleted on the server while she chose', async () => {
+    const { engine, server, opId } = await changedConflict();
+    server.rows('diary_day').delete(DAY);
+    server.deletedIds.add(DAY);
+    await expect(engine.resolveKeepServer(opId, revOf(engine, opId))).rejects.toThrow(
+      new SyncError('conflict-changed'),
+    );
+    expect(engine.conflicts()[0]).toMatchObject({ opId, type: 'deleted', server: null });
+  });
+
+  it('keeps her day when the duplicate was deleted and created again on the server', async () => {
+    const server = new FakeServer();
+    server.seed('diary_day', { id: OTHER_DAY, local_date: '2027-01-04', mood: 1 });
+    const { engine } = await setup({ server });
+    const opId = await engine.enqueueInsert('diary_day', day(4));
+    await engine.flush();
+    expect(engine.conflicts()[0]).toMatchObject({ type: 'duplicate', server: { id: OTHER_DAY } });
+    const seen = revOf(engine, opId);
+    server.rows('diary_day').delete(OTHER_DAY);
+    server.seed('diary_day', { id: NEWER_DAY, local_date: '2027-01-04', mood: 2 });
+    await expect(engine.resolveKeepServer(opId, seen)).rejects.toThrow(
+      new SyncError('conflict-changed'),
+    );
+    expect(engine.conflicts()[0]).toMatchObject({
+      opId,
+      type: 'duplicate',
+      server: { id: NEWER_DAY, mood: 2 },
+    });
+    await expect(engine.resolveKeepServer(opId, seen)).rejects.toThrow(
+      new SyncError('conflict-changed'),
+    );
+  });
+
+  it('keeps the conflict as it is when the server cannot be read', async () => {
+    const { engine, server, opId } = await changedConflict();
+    const seen = revOf(engine, opId);
+    server.failNext('readById', { httpStatus: 0 });
+    await expect(engine.resolveKeepServer(opId, seen)).rejects.toThrow(
+      new SyncError('cannot-check-server'),
+    );
+    expect(revOf(engine, opId)).toBe(seen);
+    expect(engine.conflicts()[0]).toMatchObject({ opId, server: { version: 2 } });
+    // Once it can be read, the same choice applies.
+    await engine.resolveKeepServer(opId, seen);
+    expect(engine.pendingSummary()).toEqual([]);
+  });
+
+  it('does not read or drop anything without a recent TOTP', async () => {
+    const { engine, server, gate, opId } = await changedConflict();
+    const seen = revOf(engine, opId);
+    const reads = server.calls.filter((c) => c.call === 'readById').length;
+    gate.queue.push('needs-totp');
+    await expect(engine.resolveKeepServer(opId, seen)).rejects.toThrow(
+      new SyncError('cannot-check-server'),
+    );
+    expect(server.calls.filter((c) => c.call === 'readById')).toHaveLength(reads);
+    expect(revOf(engine, opId)).toBe(seen);
+  });
+
+  it('drops nothing when another tab answers the conflict during the read', async () => {
+    const factory = memoryOutboxFactory();
+    const server = new FakeServer();
+    const reading = deferred<void>();
+    const release = deferred<void>();
+    let slow = false;
+    const transport: SyncTransport = {
+      insert: (t, r) => server.insert(t, r),
+      save: (t, i, b, o, c) => server.save(t, i, b, o, c),
+      remove: (t, i, b, o) => server.remove(t, i, b, o),
+      readById: async (t, i) => {
+        if (slow) {
+          reading.resolve();
+          await release.promise;
+        }
+        return server.readById(t, i);
+      },
+      readInsertedRow: (t, i) => server.readInsertedRow(t, i),
+      list: (t, f) => server.list(t, f),
+      readByKey: (t, k) => server.readByKey(t, k),
+    };
+    const tabA = await changedConflict({ factory, server, transport });
+    const tabB = await setup({ factory, server, ids: 'b' });
+    slow = true;
+    const choice = tabA.engine.resolveKeepServer(tabA.opId, revOf(tabA.engine, tabA.opId));
+    await reading.promise;
+    await tabB.engine.resolveKeepMine(tabA.opId, revOf(tabB.engine, tabA.opId));
+    release.resolve();
+    await expect(choice).rejects.toBeInstanceOf(SyncError);
+    // Her change, kept in tab B, still reaches the server.
+    await tabB.engine.flush();
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 4, version: 3 });
+  });
+});

@@ -245,7 +245,8 @@ export class SyncError extends Error {
       | 'signing-out'
       | 'not-failed'
       | 'has-dependents'
-      | 'not-signing-out',
+      | 'not-signing-out'
+      | 'cannot-check-server',
   ) {
     super(code);
     this.name = 'SyncError';

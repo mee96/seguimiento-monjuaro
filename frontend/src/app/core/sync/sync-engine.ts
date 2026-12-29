@@ -1,6 +1,12 @@
 import { backoffMs, classifyError, isDeletedIdError, MISSING_DAY_ATTEMPTS } from './classify';
 import { NewOutboxEntry, OutboxStore, OutboxWrite } from './outbox-store';
-import { ParentRef, SyncTransport, TransportError, WriteResponse } from './sync-transport';
+import {
+  ParentRef,
+  SyncTransport,
+  TransportError,
+  TransportResult,
+  WriteResponse,
+} from './sync-transport';
 import {
   ConfirmedChange,
   ConflictType,
@@ -90,6 +96,29 @@ export type ChildOptions = EnqueueOptions;
 function versionOf(row: JsonObject | null): number | null {
   const v = row?.['version'];
   return typeof v === 'number' && Number.isInteger(v) ? v : null;
+}
+
+/** The same server row: both none, or the same id at the same version. */
+function sameServerRow(shown: JsonObject | null, current: JsonObject | null): boolean {
+  if (!shown || !current) {
+    return shown === current;
+  }
+  const version = versionOf(current);
+  return shown['id'] === current['id'] && version !== null && versionOf(shown) === version;
+}
+
+/** The natural key of an insert (a day's date, a slot), or null when none applies. */
+function naturalKeyOf(entry: OutboxEntry): JsonObject | null {
+  const columns = NATURAL_KEYS[entry.table];
+  if (!columns || !entry.payload) {
+    return null;
+  }
+  const defaults = NATURAL_KEY_DEFAULTS[entry.table] ?? {};
+  const key: JsonObject = {};
+  for (const column of columns) {
+    key[column] = entry.payload[column] ?? defaults[column] ?? null;
+  }
+  return naturalKeyApplies(entry.table, key) ? key : null;
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
@@ -347,6 +376,11 @@ export class SyncEngine {
    */
   async resolveKeepServer(opId: string, rev: number): Promise<void> {
     const entry = await this.choiceEntry(opId, rev);
+    // Her change is dropped for the server version she saw. The server may have moved on since
+    // (another device saved, deleted or created the row): that version is read again first,
+    // and if it is not the one she saw, nothing is dropped and she is shown the new one.
+    await this.checkServerRow(entry);
+    await this.refuseWhileSigningOut();
     const server = entry.conflict?.serverRow ?? null;
     const serverId = server?.['id'];
     // Every move and the removal are one write: all of it is stored, or none of it.
@@ -912,22 +946,15 @@ export class SyncEngine {
       await this.toConflict(entry, 'deleted', null);
       return;
     }
-    const columns = NATURAL_KEYS[entry.table];
+    const key = naturalKeyOf(entry);
     let serverRow: JsonObject | null = null;
-    if (columns && entry.payload) {
-      const defaults = NATURAL_KEY_DEFAULTS[entry.table] ?? {};
-      const key: JsonObject = {};
-      for (const column of columns) {
-        key[column] = entry.payload[column] ?? defaults[column] ?? null;
+    if (key) {
+      const byKey = await transport.readByKey(entry.table, key);
+      if (!byKey.ok) {
+        await this.onError(entry, byKey.error, 'read');
+        return;
       }
-      if (naturalKeyApplies(entry.table, key)) {
-        const byKey = await transport.readByKey(entry.table, key);
-        if (!byKey.ok) {
-          await this.onError(entry, byKey.error, 'read');
-          return;
-        }
-        serverRow = byKey.value;
-      }
+      serverRow = byKey.value;
     }
     await this.toConflict(entry, 'duplicate', serverRow);
   }
@@ -1206,6 +1233,55 @@ export class SyncEngine {
       }
       return this.deps.store.add(entry);
     }
+  }
+
+  /**
+   * Reads the server row of a conflict again. Throws cannot-check-server when it cannot be read
+   * (no network, no session, no recent TOTP): the conflict stays as it is. Throws
+   * conflict-changed when it is not the row she was shown: the conflict is stored with the row
+   * as it is now, under a new rev.
+   */
+  private async checkServerRow(entry: OutboxEntry): Promise<void> {
+    const conflict = entry.conflict;
+    if (!conflict) {
+      throw new SyncError('not-a-conflict');
+    }
+    let read: TransportResult<JsonObject | null> | null;
+    if (conflict.type === 'duplicate') {
+      // The row of another device found by the natural key. Without a key, none was shown.
+      const key = naturalKeyOf(entry);
+      read = key
+        ? await this.readChecked(() => this.deps.transport.readByKey(entry.table, key))
+        : null;
+    } else {
+      read = await this.readChecked(() => this.deps.transport.readById(entry.table, entry.rowId));
+    }
+    if (!read) {
+      return;
+    }
+    if (!read.ok) {
+      throw new SyncError('cannot-check-server');
+    }
+    const current = read.value;
+    if (sameServerRow(conflict.serverRow, current)) {
+      return;
+    }
+    const type: ConflictType =
+      conflict.type === 'duplicate' ? 'duplicate' : current ? 'changed' : 'deleted';
+    await this.update(entry, {
+      conflict: { type, serverRow: current, detectedAt: this.deps.now() },
+    });
+    throw new SyncError('conflict-changed');
+  }
+
+  /** A read made only when the session can read every row: a hidden row is not a deleted one. */
+  private async readChecked(
+    read: () => Promise<TransportResult<JsonObject | null>>,
+  ): Promise<TransportResult<JsonObject | null>> {
+    if ((await this.deps.gate.check()) !== 'ready') {
+      return { ok: false, error: { httpStatus: 0, code: 'gate' } };
+    }
+    return read();
   }
 
   /**
