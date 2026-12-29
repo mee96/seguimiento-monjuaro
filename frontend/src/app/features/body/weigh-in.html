@@ -1,11 +1,11 @@
 <app-screen-header heading="Peso" texture="gradient" />
 <app-read-status [store]="store" />
-@if (unavailable()) {
+@if (unavailable) {
   <p role="alert">Este pesaje no está disponible para editar.</p>
 } @else {
   @let d = fields(); @let e = errors(); @let w = value();
   <form class="content" novalidate (submit)="$event.preventDefault(); submit()">
-    <div class="stack" [inert]="saving() || failed()">
+    <div class="stack" [inert]="saving() || failed() || !!blocked()">
       <section class="card">
         <h2>Día y hora del pesaje</h2>
         <app-moment [fields]="d" [zone]="zone" [errors]="e" (changed)="patch($event)" />
@@ -47,7 +47,7 @@
         }
       </section>
     </div>
-    <div class="stack" [inert]="saving() || failed()">
+    <div class="stack" [inert]="saving() || failed() || !!blocked()">
       <section class="card">
         <h2><label for="weight">Peso (kg)</label></h2>
         <input
@@ -70,7 +70,11 @@
           </button>
         </div>
         @if (!store.known()) {
-          <p>Sin conexión. No se puede comparar con el pesaje anterior.</p>
+          @if (!store.loading() && store.problem() === 'offline') {
+            <p>Sin conexión. No se puede comparar con el pesaje anterior.</p>
+          } @else if (!store.loading() && store.problem() === 'error') {
+            <p>No se puede comparar con el pesaje anterior.</p>
+          }
         } @else if (previous(); as prev) {
           <p>Anterior: {{ kg(prev.weightKg) }} el {{ dateOf(prev, zone) }}.</p>
         }
@@ -104,7 +108,7 @@
         <p role="status">Los datos de bioimpedancia no se incluirán.</p>
       }
     </div>
-    <section class="card" [inert]="saving() || failed()">
+    <section class="card" [inert]="saving() || failed() || !!blocked()">
       <label class="toggle"
         ><input
           type="checkbox"
@@ -120,7 +124,11 @@
         variabilidad observada, no como error.
       </p>
       @if (needsConnection()) {
-        <p>Hace falta conexión para comprobar la primera toma de ese día.</p>
+        @if (!store.loading() && store.problem() === 'offline') {
+          <p>Hace falta conexión para comprobar la primera toma de ese día.</p>
+        } @else if (!store.loading() && store.problem() === 'error') {
+          <p>No se puede comprobar la primera toma de ese día.</p>
+        }
       } @else if (e.isRepeat) {
         <p role="alert">{{ e.isRepeat }}</p>
       }
@@ -134,7 +142,7 @@
       >
       <p>Para pesajes anteriores al seguimiento. No se usa como línea base.</p>
     </section>
-    <section class="card" [inert]="saving() || failed()">
+    <section class="card" [inert]="saving() || failed() || !!blocked()">
       <h2><label for="notes">Notas (opcional)</label></h2>
       <textarea
         id="notes"
@@ -148,12 +156,14 @@
         <p role="alert">{{ e.notes }}</p>
       }
     </section>
-    @if (failed()) {
+    @if (blocked(); as reason) {
+      <app-blocked-notice [reason]="reason" area="Cuerpo" />
+    } @else if (failed()) {
       <p role="alert">
         No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
       </p>
     }
-    <button type="submit" [disabled]="saving()">Guardar</button>
+    <button type="submit" [disabled]="saving() || !!blocked()">Guardar</button>
   </form>
 }
 <app-leave-dialog />

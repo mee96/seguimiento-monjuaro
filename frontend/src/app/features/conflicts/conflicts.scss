@@ -1,0 +1,43 @@
+.content,
+.card,
+.comparison,
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  overflow-wrap: anywhere;
+}
+.content {
+  max-width: 72rem;
+  margin: auto;
+}
+section {
+  padding: var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--c-fondo);
+}
+dl,
+dd {
+  margin: 0;
+}
+dt {
+  margin-top: var(--space-12);
+  font-weight: 700;
+}
+dd {
+  white-space: pre-wrap;
+}
+strong {
+  background: var(--c-lavanda-suave);
+  padding: 0 var(--space-4);
+}
+button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .comparison,
+  .actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

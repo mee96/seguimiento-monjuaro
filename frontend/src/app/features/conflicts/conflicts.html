@@ -1,0 +1,86 @@
+<app-screen-header heading="Elegir versión" texture="checks" />
+<div class="content">
+  <p role="status">{{ message() }}</p>
+  @if (cards(); as list) {
+    @for (card of list; track card.conflict.opId) {
+      @let c = card.conflict;
+      <article class="card">
+        <h2 data-focus tabindex="-1">{{ card.title }}</h2>
+        @if (!card.blocks.length) {
+          <p>Este registro todavía no se puede revisar aquí.</p>
+        } @else {
+          @switch (c.type) {
+            @case ('changed') {
+              <p>
+                {{
+                  c.kind === 'delete'
+                    ? 'Pediste borrar este registro, pero cambió en el servidor.'
+                    : 'Este registro cambió en el servidor después de que lo abrieras.'
+                }}
+              </p>
+            }
+            @case ('deleted') {
+              <p>Este registro ya no existe en el servidor. Tu cambio no se puede enviar.</p>
+            }
+            @case ('duplicate') {
+              @if (c.server) {
+                <p>Ya hay otro registro igual en el servidor. Solo puede quedar ese.</p>
+              } @else {
+                <p>
+                  Ya no hay otro registro igual en el servidor. Si eliges lo del servidor, se
+                  descartará tu cambio.
+                </p>
+              }
+            }
+          }
+          @if (c.kind === 'save' && c.type === 'changed') {
+            <p>Si eliges tu cambio, solo se modifican los campos marcados.</p>
+          }
+          <div class="comparison">
+            @for (block of card.blocks; track block.heading) {
+              <section>
+                <h3>{{ block.heading }}</h3>
+                @if (block.fields.length) {
+                  <dl>
+                    @for (field of block.fields; track field.name) {
+                      <dt>
+                        {{ field.name }}
+                        @if (field.different) {
+                          <strong>Distinto</strong>
+                        }
+                      </dt>
+                      <dd>{{ field.value }}</dd>
+                    }
+                  </dl>
+                } @else {
+                  <p>{{ $first ? 'Borrar este registro' : 'No hay ningún registro.' }}</p>
+                }
+              </section>
+            }
+          </div>
+          <div class="actions">
+            @if (c.type === 'changed' && c.kind !== 'insert') {
+              <button type="button" [disabled]="busy().has(c.opId)" (click)="apply(c, true)">
+                {{ c.kind === 'delete' ? 'Borrarlo' : 'Quedarme con mi cambio' }}
+              </button>
+            }
+            <button type="button" [disabled]="busy().has(c.opId)" (click)="discard(c)">
+              {{
+                c.type === 'deleted'
+                  ? 'Descartar mi cambio'
+                  : c.kind === 'delete'
+                    ? 'Conservarlo'
+                    : 'Quedarme con lo del servidor'
+              }}
+            </button>
+          </div>
+        }
+      </article>
+    } @empty {
+      <p data-focus tabindex="-1">No hay ningún registro con dos versiones.</p>
+    }
+  } @else {
+    <p>Cargando…</p>
+  }
+</div>
+<app-leave-dialog />

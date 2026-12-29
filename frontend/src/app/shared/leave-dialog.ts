@@ -1,9 +1,9 @@
 import { ChangeDetectorRef, Component, ElementRef, inject, viewChild } from '@angular/core';
 @Component({
   selector: 'app-leave-dialog',
-  template: `<dialog #leave aria-labelledby="warning" (cancel)="decide(false)">
-    <h2 id="warning">{{ warning }}</h2>
-    <button type="button" (click)="decide(false)">Seguir editando</button>
+  template: `<dialog #leave [attr.aria-label]="warning" (cancel)="decide(false)">
+    <h2>{{ warning }}</h2>
+    <button type="button" (click)="decide(false)">{{ back }}</button>
     <button type="button" class="secondary" (click)="decide(true)">{{ action }}</button>
   </dialog> `,
   styleUrl: './leave-dialog.scss',
@@ -14,7 +14,16 @@ export class LeaveDialog {
   private answer?: (leave: boolean) => void;
   protected warning = '';
   protected action = '';
-  ask(warning = 'Se perderá lo que has escrito.', action = 'Salir sin añadir') {
+  protected back = '';
+  cancel() {
+    if (this.answer) this.decide(false);
+  }
+  ask(
+    warning = 'Se perderá lo que has escrito.',
+    action = 'Salir sin añadir',
+    back = 'Seguir editando',
+  ) {
+    this.back = back;
     this.warning = warning;
     this.action = action;
     this.detector.detectChanges();
@@ -27,5 +36,9 @@ export class LeaveDialog {
   protected decide(leave: boolean) {
     this.dialog().nativeElement.close();
     this.answer?.(leave);
+    this.answer = undefined;
+    this.warning = '';
+    this.action = '';
+    this.back = '';
   }
 }

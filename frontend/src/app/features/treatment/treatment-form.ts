@@ -11,7 +11,7 @@ import {
 import { Router } from '@angular/router';
 import { SessionService } from '../../core/auth/session.service';
 import { LeaveDialog } from '../../shared/leave-dialog';
-import { Save } from '../../shared/record-store';
+import { Blocked, Save } from '../../shared/record-store';
 import { TreatmentStore } from './treatment-store';
 
 export const EDIT_INFO = new InjectionToken<{ info: unknown }>('Treatment navigation');
@@ -27,17 +27,21 @@ export abstract class TreatmentForm {
     inject(EDIT_INFO, { optional: true })?.info ?? this.router.currentNavigation()?.extras.info;
   protected readonly saving = signal(false);
   protected readonly failed = signal(false);
+  protected readonly blocked = signal<Blocked['status'] | null>(null);
   private pending?: Save;
   private complete?: () => void;
   protected async persist(save?: Save, complete?: () => void) {
-    if (this.saving() || this.submitted) return;
+    if (this.saving() || this.submitted || this.blocked()) return;
     this.pending ??= save;
     this.complete ??= complete;
     this.saving.set(true);
     try {
       await this.pending?.();
-    } catch {
-      this.failed.set(true);
+    } catch (error) {
+      if (error instanceof Blocked) {
+        this.failed.set(false);
+        this.blocked.set(error.status);
+      } else this.failed.set(true);
       this.saving.set(false);
       return;
     }

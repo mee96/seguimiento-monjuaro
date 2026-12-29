@@ -1,3 +1,4 @@
+import { SyncService } from '../../core/sync/sync.service';
 import { AppUpdates } from '../../app-updates';
 import { Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -24,6 +25,7 @@ import { TreatmentStatus } from '../treatment/treatment-status';
   styleUrls: ['../treatment/layout.scss', './home.scss'],
 })
 export class Home {
+  protected readonly sync = inject(SyncService);
   protected readonly updates = inject(AppUpdates);
   private readonly session = inject(SessionService);
   protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });

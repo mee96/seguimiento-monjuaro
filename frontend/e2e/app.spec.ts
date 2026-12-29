@@ -90,6 +90,7 @@ test('protected routes redirect before loading the screen', async ({ page }) => 
     '/tratamiento',
     '/tratamiento/pauta',
     '/tratamiento/fechas',
+    '/sincronizacion/conflictos',
   ]) {
     await test.step(path, async () => {
       await page.goto(path);
@@ -302,4 +303,74 @@ test('failed treatment read leaves weight available', async ({ page }) => {
   await verify(page);
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
+});
+
+test.describe('version selection', () => {
+  test.use({ conflict: true });
+  test('opens two conflicts from Inicio and keeps the server rows', async ({ page }) => {
+    test.setTimeout(90000);
+    await page.goto('/');
+    await login(page);
+    await verify(page);
+    await navigate(page, 'Tratamiento');
+    await button(page, 'Corregir').click();
+    await page.locator('textarea').fill('Mi corrección');
+    await button(page, 'Guardar').click();
+    await expect(page.getByText('Dos versiones, elige una').first()).toBeVisible();
+    await navigate(page, 'Cuerpo');
+    await page.getByRole('button', { name: /^Editar / }).click();
+    await page.locator('#notes').fill('Otro pesaje');
+    await button(page, 'Guardar').click();
+    await expect(page.getByText('Dos versiones, elige una')).toBeVisible();
+    await navigate(page, 'Inicio');
+    await expect(page.getByText('Hay 2 registros con dos versiones.')).toBeVisible();
+    await page.getByRole('link', { name: 'Elegir versión' }).click();
+    await expect(page).toHaveURL('/sincronizacion/conflictos');
+    await expect(page.getByRole('article')).toHaveCount(2);
+    await check(page, 'Elegir versión');
+    await widths(page);
+    const articles = page.getByRole('article');
+    await button(page, 'Quedarme con lo del servidor').first().click();
+    await expect(button(page, 'Volver')).toBeFocused();
+    await widths(page);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations.map((v) => v.id),
+    ).toEqual([]);
+    await button(page, 'Descartar mi cambio').click();
+    await expect(articles).toHaveCount(1);
+    await expect(articles.locator('h2')).toBeFocused();
+    await button(page, 'Quedarme con lo del servidor').click();
+    await button(page, 'Descartar mi cambio').click();
+    await expect(page.getByText('No hay ningún registro con dos versiones.')).toBeFocused();
+    await navigate(page, 'Inicio');
+    await expect(page.getByRole('link', { name: 'Elegir versión' })).toHaveCount(0);
+  });
+
+  test('refreshes an open conflict when another tab resolves it', async ({ page, context }) => {
+    await page.goto('/');
+    await login(page);
+    await verify(page);
+    await navigate(page, 'Tratamiento');
+    await button(page, 'Corregir').click();
+    await page.locator('textarea').fill('Mi corrección');
+    await button(page, 'Guardar').click();
+    await page.getByText('Dos versiones, elige una').first().click();
+    await button(page, 'Quedarme con lo del servidor').click();
+    await expect(button(page, 'Volver')).toBeFocused();
+    const other = await context.newPage();
+    await other.goto('/');
+    await login(other);
+    await verify(other);
+    await expect(other.getByText('Hay 1 registro con dos versiones.')).toBeVisible();
+    await other.getByRole('link', { name: 'Elegir versión' }).click();
+    await button(other, 'Quedarme con lo del servidor').click();
+    await button(other, 'Descartar mi cambio').click();
+    await expect(page.getByText('Este registro ya estaba resuelto.')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('No hay ningún registro con dos versiones.')).toBeVisible();
+  });
 });

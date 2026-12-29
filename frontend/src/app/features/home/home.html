@@ -45,6 +45,18 @@
   </div>
 </app-screen-header>
 <div class="content">
+  @if (sync.state().conflicts; as count) {
+    <div role="status" class="card full">
+      <p>
+        {{
+          count === 1
+            ? 'Hay 1 registro con dos versiones.'
+            : 'Hay ' + count + ' registros con dos versiones.'
+        }}
+      </p>
+      <a routerLink="/sincronizacion/conflictos">Elegir versión</a>
+    </div>
+  }
   @if (factors.hasValue() && factors.value().length === 1) {
     <section class="card full">
       <h2>Falta tu segundo código</h2>

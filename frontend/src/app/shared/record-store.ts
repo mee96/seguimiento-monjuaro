@@ -4,7 +4,13 @@ import { fromEvent, merge, filter, debounce, of, timer } from 'rxjs';
 import { RecordsService } from '../core/sync/records.service';
 import { ReadProblem, RecordView, LoadResult } from '../core/sync/records';
 import { SyncService } from '../core/sync/sync.service';
-import { JsonObject, SyncTable } from '../core/sync/sync-types';
+import { QueueTabs } from './queue-tabs';
+import { JsonObject, SyncTable, VersionStep, RowRef } from '../core/sync/sync-types';
+export class Blocked extends Error {
+  constructor(readonly status: 'failed' | 'conflict') {
+    super(status);
+  }
+}
 export type Step = () => Promise<string>;
 export type Save = () => Promise<void>;
 
@@ -26,8 +32,34 @@ export abstract class RecordStore<Row extends object, Data extends object> {
   readonly known = computed(() => this.snapshot().known);
   readonly fromServer = computed(() => this.snapshot().fromServer);
   readonly problem = computed(() => this.snapshot().problem);
-  protected metadata = new WeakMap<Row, Pick<RecordView, 'version' | 'status' | 'deleting'>>();
+  protected metadata = new WeakMap<
+    Row,
+    Pick<RecordView, 'version' | 'status' | 'deleting'> & { confirmedAtRead: number }
+  >();
   private epoch = 0;
+  private readonly steps: { table: SyncTable; rowId: string; step: VersionStep }[] = [];
+
+  // A later read can update the list, but never the base held by an open form.
+  protected base(table: SyncTable, row: Row & { id: string }) {
+    const meta = this.metadata.get(row);
+    if (!meta) return;
+    let version = meta.version;
+    for (let i = meta.confirmedAtRead; i < this.steps.length; i++) {
+      const { table: t, rowId, step } = this.steps[i];
+      if (t === table && rowId === row.id && version === step.from) version = step.to;
+    }
+    return version;
+  }
+  protected async checkRows(rows: RowRef[]) {
+    const entries = await this.sync.pendingSummary();
+    for (const entry of entries) {
+      if (
+        entry.state !== 'pending' &&
+        rows.some((r) => r.table === entry.table && r.id === entry.rowId)
+      )
+        throw new Blocked(entry.state);
+    }
+  }
   private running?: Promise<void>;
   private waiting = false;
   private writing = 0;
@@ -40,8 +72,13 @@ export abstract class RecordStore<Row extends object, Data extends object> {
     private readonly requiresRead = true,
   ) {
     this.snapshot = signal(this.empty());
+    this.sync.confirmed$.pipe(takeUntilDestroyed()).subscribe(({ table, rowId, ownStep }) => {
+      if (ownStep && this.tables.includes(table)) this.steps.push({ table, rowId, step: ownStep });
+    });
     this.reader.sessionEnded$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.epoch++;
+      this.steps.length = 0;
+
       this.active = false;
       this.waiting = false;
       this.running = undefined;
@@ -50,6 +87,7 @@ export abstract class RecordStore<Row extends object, Data extends object> {
       this.snapshot.set(this.empty());
     });
     merge(
+      inject(QueueTabs).changes$,
       this.reader.changes$.pipe(
         filter((t) => this.tables.includes(t)),
         // Local writes set a single waiting flag. Group the following server
@@ -114,7 +152,7 @@ export abstract class RecordStore<Row extends object, Data extends object> {
   protected map<T extends Row>(result: LoadResult, read: (row: JsonObject) => T) {
     return result.rows.map(({ row, version, status, deleting }) => {
       const value = read(row);
-      this.metadata.set(value, { version, status, deleting });
+      this.metadata.set(value, { version, status, deleting, confirmedAtRead: this.steps.length });
       return value;
     });
   }
@@ -139,7 +177,7 @@ export abstract class RecordStore<Row extends object, Data extends object> {
     }
   }
   // Keep the remaining steps and their ids in the open form only.
-  protected batch(steps: Step[]): Save {
+  protected batch(steps: Step[], targets: RowRef[] = []): Save {
     const epoch = this.epoch;
     return async () => {
       if (epoch !== this.epoch || (this.requiresRead && !this.known())) throw new Error();
@@ -147,6 +185,7 @@ export abstract class RecordStore<Row extends object, Data extends object> {
       this.revision++;
       this.writing++;
       try {
+        if (targets.length) await this.checkRows(targets);
         while (steps.length) {
           if (epoch !== this.epoch) throw new Error();
           await steps[0]();

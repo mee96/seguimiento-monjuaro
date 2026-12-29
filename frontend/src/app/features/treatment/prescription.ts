@@ -1,5 +1,6 @@
 import { Component, computed, signal } from '@angular/core';
 import { ScreenHeader } from '../../shared/screen-header';
+import { BlockedNotice } from '../../shared/blocked-notice';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { label } from './dates';
 import { Change, Decision, PrescriptionFields, validDay } from './prescriptions';
@@ -7,7 +8,7 @@ import { TreatmentForm } from './treatment-form';
 
 @Component({
   selector: 'app-prescription',
-  imports: [ScreenHeader, LeaveDialog],
+  imports: [BlockedNotice, ScreenHeader, LeaveDialog],
   templateUrl: './prescription.html',
   styleUrls: ['../../shared/form.scss', './layout.scss', './options.scss'],
 })
@@ -34,6 +35,7 @@ export class PrescriptionForm extends TreatmentForm {
   protected readonly draft = signal(this.initial);
   protected readonly errors = signal<Partial<PrescriptionFields & { decision: string }>>({});
   protected readonly decision = signal<Decision | undefined>(undefined);
+  private readonly opening = this.store.plans;
   protected readonly replacement = computed(() => {
     const start = this.draft().startsOn;
     if (
@@ -42,7 +44,7 @@ export class PrescriptionForm extends TreatmentForm {
       start <= this.change.previous.startsOn
     )
       return null;
-    return this.store.replacement(this.change.previous, start);
+    return this.store.replacement(this.change.previous, start, this.opening);
   });
   protected readonly groups: {
     key: keyof PrescriptionFields;
@@ -80,6 +82,7 @@ export class PrescriptionForm extends TreatmentForm {
       this.draft(),
       this.change,
       this.decision(),
+      this.opening,
     );
     this.errors.set(errors);
     if (Object.keys(errors).length) {
