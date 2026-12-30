@@ -149,6 +149,7 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
     };
     let signedIn = false;
     let challenged = false;
+    let bearer = '';
     context.on('weberror', (error) => errors.push(String(error.error())));
     context.on('console', (message) => {
       if (message.type() !== 'error') return;
@@ -198,7 +199,10 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
         const table = url.pathname.match(
           /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading|measurement_zone|measurement_value|diary_day|diary_section|diary_symptom)$/,
         )?.[1];
-        if (signedIn && table && request.method() === 'GET')
+        // As in Supabase, an issued token still reads until it expires. A read that crosses the
+        // sign-out reply carries it; one made without a session does not and is reported.
+        const issued = bearer && request.headers()['authorization'] === bearer;
+        if ((signedIn || issued) && table && request.method() === 'GET')
           return route.fulfill({ json: tables[table] });
         if (
           signedIn &&
@@ -233,14 +237,13 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
             if (!challenged || body.challenge_id !== 'challenge') break;
             challenged = false;
             if (body.code !== code) return reject('code');
-            return route.fulfill({ json: session(true) });
+            const verified = session(true);
+            bearer = 'Bearer ' + verified.access_token;
+            return route.fulfill({ json: verified });
           }
           case 'POST /auth/v1/logout':
-            // A read that started before the reply is still part of the session.
-            challenged = false;
-            await route.fulfill({ status: 204 });
-            signedIn = false;
-            return;
+            signedIn = challenged = false;
+            return route.fulfill({ status: 204 });
         }
       }
       errors.push('Unexpected request: ' + url.origin + url.pathname);
