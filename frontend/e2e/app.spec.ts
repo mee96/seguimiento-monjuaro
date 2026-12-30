@@ -55,8 +55,12 @@ test('sign out protects history and direct links', async ({ page }) => {
   await login(page);
   await verify(page);
   await expect(heading(page, 'Inicio')).toBeVisible();
+  // Wait for each screen: a second click cancels a pending navigation, and going
+  // back would then leave the app.
   await navigate(page, 'Diario');
+  await expect(page).toHaveURL('/diario');
   await navigate(page, 'Inicio');
+  await expect(page).toHaveURL('/');
   const logout = page.waitForResponse('https://example.invalid/auth/v1/logout*');
   await button(page, 'Cerrar sesión').click();
   expect((await logout).status()).toBe(204);
