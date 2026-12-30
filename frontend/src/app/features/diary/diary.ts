@@ -77,6 +77,7 @@ interface Draft {
 export interface Entry extends Partial<Record<Scale, (typeof scores)[number]>> {
   quick?: Quick;
   pending?: boolean;
+  recorded?: boolean;
   sleepH?: number;
   appetiteChange?: keyof typeof changes;
   notes?: string;
@@ -111,7 +112,7 @@ export function summary(section: Section, e: Entry) {
 }
 export function status(section: Section, entry: Entry) {
   if (entry.quick) return entry.quick === 'as_usual' ? 'usual' : 'none';
-  return summary(section, entry) ? 'recorded' : 'empty';
+  return entry.recorded || summary(section, entry) ? 'recorded' : 'empty';
 }
 export function dayInfo(day: Day) {
   const states = sections.map((s) => status(s, day[s.id] ?? {}));
@@ -123,6 +124,7 @@ export function hasValues(e: Entry) {
     Object.entries(e).some(
       ([key, value]) =>
         key !== 'pending' &&
+        key !== 'recorded' &&
         key !== 'quick' &&
         key !== 'symptoms' &&
         value !== undefined &&
@@ -134,7 +136,7 @@ export function resetEntry(e: Entry, quick?: Quick): Entry {
   return { pending: e.pending, quick };
 }
 export function edit(section: Section, entry: Entry, patch: Partial<Entry>) {
-  const next = { ...entry, ...patch };
+  const next = { ...entry, ...patch, recorded: undefined };
   if (summary(section, next)) next.quick = undefined;
   return next;
 }

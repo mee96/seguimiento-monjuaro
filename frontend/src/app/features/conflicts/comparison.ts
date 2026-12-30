@@ -1,3 +1,4 @@
+import { sections, scales, changes, symptoms, severity } from '../diary/diary';
 import { JsonObject, SyncConflict, SyncTable } from '../../core/sync/sync-types';
 import { label, local, validDay } from '../../shared/dates';
 import { decimal, kg, methods, parse, weight } from '../body/weight';
@@ -5,7 +6,7 @@ import { doseValue, sides, sites } from '../treatment/treatment';
 
 const unreadable = 'No se puede mostrar este dato.';
 type Format = (value: string, row: JsonObject, zone: string) => string;
-type Link = 'prescription_id' | 'planned_dose_id' | 'device_id' | 'zone_id';
+type Link = 'day_id' | 'prescription_id' | 'planned_dose_id' | 'device_id' | 'zone_id';
 export type ReferenceLabel = (column: Link, id: string) => string;
 type Field = [string, string, (Format | 'flag')?];
 interface Schema {
@@ -46,6 +47,42 @@ function amount(min: number, max: number, places: number, unit: string): Format 
 }
 const notes: Field = ['notes', 'Observaciones'];
 const schemas: Partial<Record<SyncTable, Schema>> = {
+  diary_day: {
+    name: 'Diario',
+    fields: [
+      ['local_date', 'Día', day],
+      ['overall', scales.overall, amount(1, 5, 0, '')],
+      ['mood', scales.mood, amount(1, 5, 0, '')],
+      ['energy', scales.energy, amount(1, 5, 0, '')],
+      ['sleep_h', 'Horas de sueño', amount(0, 14, 1, ' h')],
+      ['sleep_quality', scales.sleepQuality, amount(1, 5, 0, '')],
+      ['appetite', scales.appetite, amount(1, 5, 0, '')],
+      ['appetite_change', 'Cambio de apetito', choice(changes)],
+      ['notes', 'Notas personales'],
+    ],
+  },
+  diary_section: {
+    name: 'Apartado',
+    fields: [
+      ['day_id', 'Día'],
+      ['section', 'Apartado', choice(Object.fromEntries(sections.map((s) => [s.id, s.name])))],
+      [
+        'state',
+        'Estado',
+        choice({ recorded: 'Registrado', as_usual: 'Como siempre', no_symptoms: 'Sin síntomas' }),
+      ],
+    ],
+  },
+  diary_symptom: {
+    name: 'Síntoma',
+    fields: [
+      ['day_id', 'Día'],
+      ['category', 'Apartado', choice(Object.fromEntries(sections.map((s) => [s.id, s.name])))],
+      ['kind', 'Síntoma', choice(symptoms)],
+      ['kind_text', 'Otro'],
+      ['intensity', 'Intensidad', choice(severity)],
+    ],
+  },
   administration: {
     name: 'Inyección',
     fields: [
@@ -165,7 +202,8 @@ function display(
   if (!row || value == null || value === '') return 'Sin indicar';
   if (!format) {
     if (typeof value !== 'string') return unreadable;
-    return key === 'prescription_id' ||
+    return key === 'day_id' ||
+      key === 'prescription_id' ||
       key === 'planned_dose_id' ||
       key === 'device_id' ||
       key === 'zone_id'

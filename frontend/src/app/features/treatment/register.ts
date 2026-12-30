@@ -16,10 +16,7 @@ import { TreatmentStatus } from './treatment-status';
           <a [routerLink]="row.url">
             <app-icon [name]="row.icon" /><span
               ><strong>{{ row.name }}</strong
-              >{{ row.line }}
-              @if (row.icon === 'book') {
-                <small>Datos de ejemplo</small>
-              }</span
+              >{{ row.line }} </span
             ><app-icon name="right" />
           </a>
         } @else {

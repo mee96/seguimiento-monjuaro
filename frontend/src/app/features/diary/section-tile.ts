@@ -7,6 +7,7 @@ import { type Section, type Entry, status, summary } from './diary';
   imports: [Icon, RecordStatus],
   template: `<button
     #tile
+    [disabled]="blocked()"
     class="card"
     [class]="state()"
     [attr.aria-expanded]="expanded()"
@@ -62,6 +63,7 @@ import { type Section, type Entry, status, summary } from './diary';
 export class SectionTile {
   readonly section = input.required<Section>();
   readonly entry = input.required<Entry>();
+  readonly blocked = input(false);
   readonly expanded = input.required<boolean>();
   readonly tileClick = output<HTMLButtonElement>();
   protected readonly state = computed(() => status(this.section(), this.entry()));

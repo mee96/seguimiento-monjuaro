@@ -58,6 +58,8 @@ export const routes: Routes = [
   ...destinations.map(({ path, title }) => ({
     path,
     title,
+    canDeactivate:
+      path === 'diario' ? [(page: { canLeave(): Promise<boolean> }) => page.canLeave()] : [],
     canActivate: [requireReady],
     loadComponent: () => {
       switch (path) {

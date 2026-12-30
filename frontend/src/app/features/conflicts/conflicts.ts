@@ -1,3 +1,4 @@
+import { DiaryStore } from '../diary/diary-store';
 import {
   Component,
   computed,
@@ -40,9 +41,14 @@ export class Conflicts {
   private readonly rows = signal<SyncConflict[] | null>(null);
   private readonly treatment = inject(TreatmentStore);
   private readonly measurements = inject(MeasurementStore);
+  private readonly diary = inject(DiaryStore);
   private readonly weights = inject(WeightStore);
   // A referenced row may not be available offline. Keep its identity in that case.
   private readonly reference: ReferenceLabel = (key, id) => {
+    if (key === 'day_id') {
+      const date = this.diary.dateFor(id);
+      return date ? label(date, { dateStyle: 'long' }) : 'Día sin identificar';
+    }
     if (key === 'zone_id') return this.measurements.zoneName(id) ?? id;
     if (key === 'device_id') return this.weights.device(id)?.name ?? id;
     if (key === 'planned_dose_id') {
@@ -63,6 +69,7 @@ export class Conflicts {
   private pending?: string;
   constructor() {
     this.treatment.start();
+    this.diary.start();
     this.weights.start();
     this.measurements.start();
     effect(() => {
