@@ -38,10 +38,13 @@ function run(t, { url = 'https://fictional.invalid/', index = page, notFound = f
   return { status, stderr, headers: existsSync(output) ? readFileSync(output, 'utf8') : null };
 }
 
-test('allows requests only to this site and the configured Supabase origin', (t) => {
+test('allows requests only to this site, Firebase Authentication and the configured Supabase origin', (t) => {
   const { status, headers } = run(t);
   assert.equal(status, 0);
-  assert.match(headers, /connect-src 'self' https:\/\/fictional\.invalid;/);
+  assert.match(
+    headers,
+    /connect-src 'self' https:\/\/fictional\.invalid https:\/\/identitytoolkit\.googleapis\.com https:\/\/securetoken\.googleapis\.com;/,
+  );
   assert.match(headers, /default-src 'none'; script-src 'self';/);
   assert.match(headers, /frame-ancestors 'none'/);
   assert.match(headers, /X-Robots-Tag: noindex/);

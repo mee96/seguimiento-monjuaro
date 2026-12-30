@@ -70,16 +70,25 @@ on phones and tablets and a side rail from 1024 px.
 - `src/app/shared/month-grid.ts` renders selectable days with caller-provided
   labels and marks. It switches to a list when space is limited.
 
-- `/acceso` (lazy password, TOTP verification and two-device setup) and
+- `/acceso`, `/registro`, `/privacidad` and
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
-  `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
+  `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo`, `/cuenta` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
 - The lazy home screen in `src/app/features/home/` summarises connected treatment, weight, measurement and diary data. Only its header moves, respecting reduced motion.
 - A loading message is visible before the app starts and while the shell checks
   the session.
-- Inicio offers local sign-out and links back to setup when one verified code
-  remains. The app refreshes the session on return to the foreground and leaves
-  protected screens when the session is no longer ready.
+- Accounts live in Firebase Authentication (`src/app/core/auth/`), the data in
+  Supabase. Every request to Supabase carries the Firebase token. After a sign-in the
+  app calls `open_account`, which returns the id that owns the rows.
+- Google sends the browser back to `/acceso` with a token. The app reads it before the
+  router starts, removes it from the address, and refuses it unless this device
+  asked for it (state and nonce). No Google script runs in the page.
+- The session stays in the browser's storage until sign-out. `/cuenta` deletes the
+  records and the account, only within a few minutes of signing in.
+- The Firebase settings in `firebase-config.ts` are public by design: they name the
+  project and give no access to data.
+- Inicio offers local sign-out. The app refreshes the session on return to the
+  foreground and leaves protected screens when the session is no longer ready.
 
 The manifest and icons support installation. Only the production build includes a service worker. It caches the HTML, JavaScript, CSS, fonts, manifest, favicon and icons so the app can open offline. It never caches Supabase responses or user data. Inicio offers a manual reload when an update is ready or the cached version cannot be recovered.
 
@@ -175,9 +184,9 @@ the generated Angular environment is replaced. Run your usual build again before
 using the output for anything else.
 
 Chromium and WebKit run at 390 × 844 with touch and at 1280 × 900. The tests
-exercise password and code sign-in, redirects, navigation and sign-out with
-mocked Auth, treatment and weight responses. They also check a pending weigh-in in Cuerpo and Inicio, accessibility after a failed weight read and independent failures of the two stores. They register an injection offline, check the pending status and verify the updates in Inicio and Mes. They check horizontal overflow at 320, 360, 768, 1024 and 1280 px and at 360 px with 200% root text. They run axe on loading, offline and pending states, both
-sign-in steps and each main screen. Only Chromium tests offline startup with
+exercise password and Google sign-in with simulated Firebase and Google pages, registration, account deletion, redirects, navigation and sign-out with
+mocked Auth, treatment and weight responses. They also check a pending weigh-in in Cuerpo and Inicio, accessibility after a failed weight read and independent failures of the two stores. They register an injection offline, check the pending status and verify the updates in Inicio and Mes. They check horizontal overflow at 320, 360, 768, 1024 and 1280 px and at 360 px with 200% root text. They run axe on loading, offline and pending states, the
+sign-in screen and each main screen. Only Chromium tests offline startup with
 the service worker.
 
 The mock also covers opening two conflicts from Inicio and confirming the
@@ -185,6 +194,6 @@ server versions, including accessibility and layout with a dialog open.
 Component tests use the real sync service and FakeServer to check a remote
 edit while the dialog is open, a missing duplicate and an offline recheck.
 The local change remains available for review in each case.
-These checks do not cover a live backend, factor
-enrolment, visual comparisons or Firefox. Automated checks cannot establish
+These checks do not cover a live backend, the real
+Google page, visual comparisons or Firefox. Automated checks cannot establish
 full accessibility. WebKit does not replace testing Safari on a real iPhone.

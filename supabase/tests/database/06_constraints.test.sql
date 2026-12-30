@@ -5,7 +5,7 @@ begin;
 
 select plan(42);
 
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 
 -- M-03: a planned date can only be covered by its own prescription ---------------
@@ -143,14 +143,14 @@ select lives_ok(
 reset role;
 delete from public.administration; delete from public.planned_dose; delete from public.prescription;
 delete from public.diary_day; delete from public.programme; delete from public.profile;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 -- Fresh ids: the ids deleted above can no longer be reused (audit A-02).
 select pg_temp.seed_user('d1', 'd2');
 select is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000d1', '{"mood": 4}'), 'saved', 'precondition: A edits a day');
 select is(pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000d2'), 'deleted', 'precondition: A deletes a symptom');
 reset role;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select pg_temp.seed_user('c1', 'c2');
 select is(pg_temp.upd('diary_day', '90000000-0000-4000-8000-0000000000c1', '{"mood": 2}'), 'saved', 'precondition: B edits a day');
@@ -189,7 +189,7 @@ select ok((select count(*) from private.change_log where user_id = 'a0000000-000
       and (select count(*) from private.change_log where user_id = 'b0000000-0000-4000-8000-00000000000b') > 0,
   'both users have history before the deletion');
 
-delete from auth.users where id = 'a0000000-0000-4000-8000-00000000000a';
+delete from private.account where id = 'a0000000-0000-4000-8000-00000000000a';
 
 select is(
   (select array_agg(t) from pg_temp.data_tables() t

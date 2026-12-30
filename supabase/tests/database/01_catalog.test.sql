@@ -30,7 +30,7 @@ select is_empty(
      and not exists (select 1 from pg_class c where c.oid = rel.oid and c.relrowsecurity and c.relforcerowsecurity) $$,
   'every table in public and private has RLS enabled and forced');
 select is((select count(*)::int from pg_policies where policyname like '%\_require\_mfa'), 15,
-  'the restrictive MFA policy (aal2 + TOTP under 30 days) exists on the 13 tables, the history and the operation ledger');
+  'the restrictive access policy (a session of a Firebase account) exists on the 13 tables, the history and the operation ledger');
 select is_empty(
   $$ select tablename from pg_policies where policyname like '%\_require\_mfa' and permissive <> 'RESTRICTIVE' $$,
   'every MFA policy is restrictive');
@@ -78,8 +78,9 @@ select set_eq(
   $$ select p.oid::regprocedure::text || ':' || r
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
      where n.nspname in ('public', 'private') and has_function_privilege(r, p.oid, 'EXECUTE') $$,
-  array['save_change(text,uuid,integer,uuid,jsonb):authenticated', 'delete_row(text,uuid,integer,uuid):authenticated'],
-  'only save_change and delete_row are executable, by authenticated only; nothing by anon or PUBLIC');
+  array['save_change(text,uuid,integer,uuid,jsonb):authenticated', 'delete_row(text,uuid,integer,uuid):authenticated',
+        'open_account():authenticated', 'delete_account():authenticated'],
+  'only the two write functions and the two account ones are executable, by authenticated only; nothing by anon or PUBLIC');
 
 -- Default privileges for new objects, checked on real objects -------------------
 create table public.zz_probe_table (id int);

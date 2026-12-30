@@ -69,8 +69,8 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
-          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node --test supabase/tests/api/*.test.mjs 2>&1 | tee http.log
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|JWT_SECRET)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_JWT_SECRET="$JWT_SECRET" node --test supabase/tests/api/*.test.mjs 2>&1 | tee http.log
       - name: Concurrency tests (lock order, separate database sessions)
         id: concurrency
         if: always()
@@ -82,11 +82,12 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY)=')"
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|JWT_SECRET)=')"
           cd frontend
           npm ci
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" npm run set-env
           SYNC_IT_SUPABASE_URL="$API_URL" SYNC_IT_SUPABASE_ANON_KEY="$ANON_KEY" \
+          SYNC_IT_SUPABASE_JWT_SECRET="$JWT_SECRET" \
             npx ng test --watch=false --include='src/app/core/sync/sync.integration.spec.ts' 2>&1 | tee ../sync.log
           # A skipped test would pass silently: require that it ran.
           grep -Eq 'Tests.*1 passed' ../sync.log

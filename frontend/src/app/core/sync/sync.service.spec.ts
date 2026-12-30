@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 import { SessionService, SessionState } from '../auth/session.service';
+import { storeFakeSession } from '../auth/testing/fake-identity';
 import { MemoryStore, SESSION_STORE } from '../supabase/session-storage';
-import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
 import { memoryOutboxFactory } from './outbox-store';
 import { OUTBOX_STORE_FACTORY, SYNC_TRANSPORT, SyncService } from './sync.service';
 import { FakeServer } from './testing/fake-server';
@@ -11,15 +11,8 @@ const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 const DAY = '11111111-1111-4111-8111-111111111111';
 
-function storeSession(store: MemoryStore, sub: string): void {
-  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
-  store.setItem(
-    SESSION_STORAGE_KEY,
-    JSON.stringify({
-      access_token: `${b64({ alg: 'none' })}.${b64({ sub, aal: 'aal2' })}.`,
-      refresh_token: 'x',
-    }),
-  );
+function storeSession(store: MemoryStore, account: string): void {
+  storeFakeSession(store, account);
 }
 
 class FakeSession {
@@ -31,6 +24,7 @@ class FakeSession {
   async refresh(): Promise<SessionState> {
     return this.subject.value;
   }
+  recheck = vi.fn(async (): Promise<SessionState> => this.subject.value);
 }
 
 async function settle(): Promise<void> {

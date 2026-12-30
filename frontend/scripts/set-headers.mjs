@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Writes the Cloudflare Pages `_headers` file next to the production build. The policy only
-// allows requests to the Supabase origin that was built into the app.
+// allows requests to Firebase Authentication and to the Supabase origin that was built into the app.
 const root = join(import.meta.dirname, '..');
 const environment = join(root, 'src/environments/environment.generated.ts');
 const build = join(root, 'dist/seguimiento/browser');
@@ -23,9 +23,10 @@ try {
     "script-src 'self'",
     // Angular adds component styles as inline <style> elements. Static hosting cannot issue nonces.
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self'",
     "font-src 'self'",
-    `connect-src 'self' ${new URL(url).origin}`,
+    // The data in Supabase, and the sign-in and its renewal in Firebase.
+    `connect-src 'self' ${new URL(url).origin} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com`,
     "manifest-src 'self'",
     "worker-src 'self'",
     "base-uri 'self'",

@@ -7,7 +7,7 @@ begin;
 
 select plan(31);
 
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select pg_temp.seed_a();
 
@@ -45,7 +45,7 @@ insert into pg_temp.ops values ('phone', gen_random_uuid()), ('laptop', gen_rand
 -- bumped it (audit A-01), so it is read, not assumed.
 create temp table v0 as select version as v from public.diary_day where id = '90000000-0000-4000-8000-0000000000a1';
 grant select on pg_temp.v0 to authenticated;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select v from v0),
             (select id from pg_temp.ops where name = 'phone'), '{"mood": 5}') ->> 'status',
@@ -90,18 +90,18 @@ select throws_ok(
 reset role;
 create temp table cur as select version from public.diary_day where id = '90000000-0000-4000-8000-0000000000a1';
 grant select on pg_temp.cur to authenticated, anon;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') ->> 'status',
   'not_found', 'B cannot change A''s row through save_change');
 select is(public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid()) ->> 'status',
   'gone', 'B cannot delete A''s row through delete_row');
 reset role;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2', 31 * 86400);
+select pg_temp.foreign_claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select throws_ok(
   $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') $$,
-  '42501', null, 'A with a 31-day-old TOTP cannot write through save_change, and is told so (P2, S-01)');
+  '42501', null, 'a Supabase Auth session with A''s id cannot write through save_change, and is told so (S-01)');
 reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;
@@ -109,7 +109,7 @@ select throws_ok(
   $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000a1', (select version from pg_temp.cur), gen_random_uuid(), '{"mood": 2}') $$,
   '42501', null, 'anon cannot execute save_change');
 reset role;
-select is((select mood::int from public.diary_day), 1, 'A''s row is unchanged by B, the old TOTP and anon');
+select is((select mood::int from public.diary_day), 1, 'A''s row is unchanged by B, the Supabase Auth session and anon');
 
 select * from finish();
 rollback;

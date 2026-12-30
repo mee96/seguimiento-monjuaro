@@ -5,7 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Changed
+- Accounts move from Supabase Auth to Firebase Authentication, and the codes (TOTP) are gone, by decision of the Product Owner (30 Dec 2026): sign-in with a password or Google, a registration screen open to anyone, forgotten password by email, a short privacy notice and account deletion. The data stays in Supabase. The session lasts until she signs out. It replaces the sign-in entries below (#119).
+
 ### Security
+- Database: a request counts only with a Firebase token of this project, from a password or Google sign-in. Each Firebase user is linked to an account whose id owns the rows, so the owner policies stay the same. Sessions of Supabase Auth no longer read or write anything. Once the owner of an address signs in with Google, sessions somebody else opened before with that address stop working. `open_account` and `delete_account` are new; deleting removes every row with its history. Not applied to the real project yet (#119).
+- The content security policy also allows the two addresses of Firebase Authentication (#119).
 - Security headers for Cloudflare Pages, written by the build: a content security policy that only allows requests to the site and to the configured Supabase origin, no inline scripts, no framing and no indexing. The browser tests run under the same policy (#113).
 - `.gitignore` blocks files that may hold personal data (spreadsheets, CSV/TSV, backups, dumps, photos) and Supabase CLI state; images only in `docs/screenshots/`, `frontend/src/assets/demo/` and `frontend/public/icons/`.
 - *Privacy guard* workflow on every push and pull request: file-type guard with its own tests, and gitleaks with Supabase-specific rules over the full history. Scope and limits in `docs/PRIVACY_GUARD.md`.

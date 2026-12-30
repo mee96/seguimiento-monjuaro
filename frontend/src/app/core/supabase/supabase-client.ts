@@ -1,7 +1,6 @@
 import { InjectionToken } from '@angular/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SESSION_STORAGE_KEY, SupabaseConfig } from './supabase-config';
-import { SessionStore } from './session-storage';
+import type { SupabaseConfig } from './supabase-config';
 
 /**
  * Returns the Supabase client, loading it on first use. The library is a separate chunk, so
@@ -26,19 +25,10 @@ export function retryingLoader<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
-export async function createSupabaseClient(
-  config: SupabaseConfig,
-  store: SessionStore,
-): Promise<SupabaseClient> {
+/** Only for the data: accounts live in Firebase, and each request carries its own token. */
+export async function createSupabaseClient(config: SupabaseConfig): Promise<SupabaseClient> {
   const { createClient } = await import('@supabase/supabase-js');
   return createClient(config.url, config.anonKey, {
-    auth: {
-      storage: store,
-      storageKey: SESSION_STORAGE_KEY,
-      persistSession: true,
-      autoRefreshToken: true,
-      // Tokens never travel in the URL.
-      detectSessionInUrl: false,
-    },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

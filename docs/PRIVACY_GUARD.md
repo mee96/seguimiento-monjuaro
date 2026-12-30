@@ -21,7 +21,7 @@ Images are allowed only in `docs/screenshots/`, `frontend/src/assets/demo/` (fic
 - **It is pattern matching, not a guarantee.** A secret or a personal value written inside an
   allowed file type (for example a real weight in a `.ts` file) is not detected. Reviews still matter.
 - The Supabase **anon key** is public by design; the data is protected by Row Level Security and the
-  restrictive `aal2` policies, not by hiding that key.
+  the check of the Firebase token, not by hiding that key.
 - Once something is pushed to a public repository it must be treated as leaked, even if the commit is
   removed: rotate the key and, for personal data, rewrite history and contact GitHub support.
 

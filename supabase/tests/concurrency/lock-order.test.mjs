@@ -68,7 +68,7 @@ const admin = new Session('lock_order_admin');
 const users = [];
 
 after(async () => {
-  for (const id of users) await admin.run(`delete from auth.users where id = '${id}';`);
+  for (const id of users) await admin.run(`delete from private.account where id = '${id}';`);
   admin.close();
 });
 
@@ -89,18 +89,16 @@ async function newUser() {
   const id = randomUUID();
   users.push(id);
   await admin.run(
-    `insert into auth.users (id, email, aud, role, created_at, updated_at)
-     values ('${id}', 'lock-${id}@example.test', 'authenticated', 'authenticated', now(), now());`,
+    `insert into private.account (id, firebase_uid) values ('${id}', '${id}');`,
   );
   return id;
 }
 
-// A session that acts like a Data API request from the user, with a fresh TOTP (aal2).
+// A session that acts like a Data API request from the user.
 async function userSession(name, uid) {
   const s = new Session(name);
   await s.run(`select set_config('request.jwt.claims', json_build_object(
-      'sub', '${uid}', 'role', 'authenticated', 'aal', 'aal2',
-      'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint - 60)))::text, false);
+      'sub', '${uid}', 'role', 'authenticated', 'firebase_uid', '${uid}')::text, false);
     set role authenticated;`);
   return s;
 }

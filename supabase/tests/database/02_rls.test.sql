@@ -1,4 +1,4 @@
--- Checks 2a (password without TOTP), 5 (isolation between two users) and 6 (anonymous access),
+-- Checks 2a (a session that is not of Firebase), 5 (isolation between two users) and 6 (anonymous access),
 -- as a matrix over the 13 Delivery 1 tables and the history, with existing rows of user A
 -- (positive controls), so an empty result can only come from RLS or grants.
 -- Requests are simulated the way PostgREST runs them: role + JWT claims. Synthetic data only.
@@ -7,8 +7,8 @@ begin;
 
 select plan(160);
 
--- User A (aal2) creates rows in every table and history (one update, one delete) ---
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+-- User A creates rows in every table and history (one update, one delete) ---
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select pg_temp.seed_a();
 -- A second planned date with no administration, so the foreign key test below is not
@@ -20,30 +20,30 @@ select pg_temp.del('diary_symptom', '92000000-0000-4000-8000-0000000000a2');
 reset role;
 select pg_temp.snapshot_a();
 
--- Positive controls: A with aal2 sees her rows and her history.
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+-- Positive controls: A sees her rows and her history.
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select is(pg_temp.try_select(t), case when t = 'public.planned_dose' then '2' else '1' end,
-  'A aal2 reads her rows in ' || t) from pg_temp.data_tables() t;
-select is((select count(*)::int from public.change_log_view), 2, 'A aal2 reads her 2 history entries');
+  'A reads her rows in ' || t) from pg_temp.data_tables() t;
+select is((select count(*)::int from public.change_log_view), 2, 'A reads her 2 history entries');
 select is(
   (select array_agg(operation || ':' || table_name order by operation)::text from public.change_log_view),
   '{DELETE:diary_symptom,UPDATE:diary_day}', 'history holds the update and the delete');
 select is((select user_id::text from public.prescription), 'a0000000-0000-4000-8000-00000000000a', 'user_id defaults to auth.uid()');
 
--- Check 2a: the same user with password only (aal1) reads and writes nothing ----
+-- Check 2a: a Supabase Auth session with the same id reads and writes nothing --------
 reset role;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal1');
+select pg_temp.foreign_claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
-select is(pg_temp.try_select(t), '0', 'aal1 reads 0 rows in ' || t) from pg_temp.data_tables() t;
-select is(pg_temp.try_update(t), '42501', 'aal1 cannot update ' || t || ' directly (P8)') from pg_temp.data_tables() t;
-select is(pg_temp.try_delete(t), '42501', 'aal1 cannot delete from ' || t || ' directly (P8)') from pg_temp.data_tables() t;
-select is(pg_temp.try_insert_copy(t), '42501', 'aal1 insert rejected by RLS in ' || t) from pg_temp.data_tables() t;
-select is((select count(*)::int from public.change_log_view), 0, 'aal1 reads 0 of her 2 history entries');
+select is(pg_temp.try_select(t), '0', 'Supabase Auth session reads 0 rows in ' || t) from pg_temp.data_tables() t;
+select is(pg_temp.try_update(t), '42501', 'Supabase Auth session cannot update ' || t || ' directly (P8)') from pg_temp.data_tables() t;
+select is(pg_temp.try_delete(t), '42501', 'Supabase Auth session cannot delete from ' || t || ' directly (P8)') from pg_temp.data_tables() t;
+select is(pg_temp.try_insert_copy(t), '42501', 'Supabase Auth session insert rejected by RLS in ' || t) from pg_temp.data_tables() t;
+select is((select count(*)::int from public.change_log_view), 0, 'Supabase Auth session reads 0 of her 2 history entries');
 
--- Check 5: user B (aal2) cannot reach A's data or history -----------------------
+-- Check 5: user B cannot reach A's data or history -----------------------
 reset role;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select is(pg_temp.try_select(t), '0', 'B reads 0 of A''s rows in ' || t) from pg_temp.data_tables() t;
 select is(pg_temp.try_update(t), '42501', 'B cannot update ' || t || ' directly (P8)') from pg_temp.data_tables() t;

@@ -1,8 +1,14 @@
-import { EnvironmentProviders, inject, makeEnvironmentProviders } from '@angular/core';
+import {
+  EnvironmentProviders,
+  inject,
+  makeEnvironmentProviders,
+  provideAppInitializer,
+} from '@angular/core';
+import { SessionService } from '../auth/session.service';
 import { DOCUMENT } from '@angular/common';
 import { environment } from '../../../environments/environment';
 import { SUPABASE_CONFIG } from './supabase-config';
-import { chooseSessionStore, deviceKind, readDeviceTraits, SESSION_STORE } from './session-storage';
+import { SESSION_STORE } from './session-storage';
 import { createSupabaseClient, retryingLoader, SUPABASE_CLIENT } from './supabase-client';
 
 /**
@@ -11,6 +17,12 @@ import { createSupabaseClient, retryingLoader, SUPABASE_CLIENT } from './supabas
  */
 export function provideSupabase(): EnvironmentProviders {
   return makeEnvironmentProviders([
+    provideAppInitializer(() => {
+      // Reads the answer of Google, and cleans the address, before the router looks at it.
+      inject(SessionService);
+      // What the sign-in with codes kept on this device until December 2026.
+      inject(SESSION_STORE).removeItem('monjuaro-auth');
+    }),
     {
       provide: SUPABASE_CONFIG,
       useValue: { url: environment.supabaseUrl, anonKey: environment.supabaseAnonKey },
@@ -22,15 +34,14 @@ export function provideSupabase(): EnvironmentProviders {
         if (!win) {
           throw new Error('The app needs a browser window');
         }
-        return chooseSessionStore(deviceKind(readDeviceTraits(win)), win.localStorage);
+        return win.localStorage;
       },
     },
     {
       provide: SUPABASE_CLIENT,
       useFactory: () => {
         const config = inject(SUPABASE_CONFIG);
-        const store = inject(SESSION_STORE);
-        return retryingLoader(() => createSupabaseClient(config, store));
+        return retryingLoader(() => createSupabaseClient(config));
       },
     },
   ]);

@@ -11,7 +11,7 @@ import {
 } from '../core/sync/sync.service';
 import { FakeServer } from '../core/sync/testing/fake-server';
 import { settle, treatmentProviders } from './treatment/treatment-testing';
-import { SignOut, SignOutNotice } from './sign-out';
+import { SignOut } from './sign-out';
 
 const stay = 'Seguir con la sesión abierta';
 const remove = 'Borrar los cambios y cerrar sesión';
@@ -29,7 +29,7 @@ async function setup() {
     ],
   });
   const session = TestBed.inject(SessionService);
-  const local = vi.fn(async () => ({ serverSignedOut: true }));
+  const local = vi.fn(async () => undefined);
   session.signOutLocal = local;
   const sync = TestBed.inject(SyncService);
   const server = TestBed.inject(SYNC_TRANSPORT) as FakeServer;
@@ -104,22 +104,17 @@ async function setup() {
   };
 }
 
-it.each([true, false])(
-  'finishes an empty queue before local sign-out (online %s)',
-  async (online) => {
-    const { click, begin, finish, local, dialog, flush } = await setup();
-    local.mockResolvedValue({ serverSignedOut: online });
-    await click();
-    expect(begin).toHaveBeenCalledTimes(1);
-    expect(flush).not.toHaveBeenCalled();
-    expect(finish).toHaveBeenCalledExactlyOnceWith({ discard: false });
-    expect(local).toHaveBeenCalledTimes(1);
-    expect(begin).toHaveBeenCalledBefore(finish);
-    expect(finish).toHaveBeenCalledBefore(local);
-    expect(dialog.open).toBe(false);
-    expect(TestBed.inject(SignOutNotice).offline()).toBe(!online);
-  },
-);
+it('finishes an empty queue before local sign-out', async () => {
+  const { click, begin, finish, local, dialog, flush } = await setup();
+  await click();
+  expect(begin).toHaveBeenCalledTimes(1);
+  expect(flush).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledExactlyOnceWith({ discard: false });
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(begin).toHaveBeenCalledBefore(finish);
+  expect(finish).toHaveBeenCalledBefore(local);
+  expect(dialog.open).toBe(false);
+});
 
 it('only clears local credentials without a signed-in user', async () => {
   const { session, click, local, begin } = await setup();
