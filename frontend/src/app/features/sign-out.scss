@@ -1,0 +1,35 @@
+button,
+input {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+dialog {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+p,
+label,
+li,
+p + button,
+button + button {
+  display: block;
+  margin-top: var(--space-12);
+}
+ul {
+  padding: 0;
+  list-style: none;
+}
+li {
+  padding: var(--space-12);
+  background: var(--c-lavanda-suave);
+  border-radius: var(--radius-card);
+}
+input {
+  font: inherit;
+  color: inherit;
+  padding: var(--space-10);
+  margin-top: var(--space-6);
+  border: 1px solid;
+  border-radius: var(--radius-card);
+}

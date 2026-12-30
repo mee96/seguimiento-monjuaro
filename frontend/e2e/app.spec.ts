@@ -55,8 +55,12 @@ test('sign out protects history and direct links', async ({ page }) => {
   await login(page);
   await verify(page);
   await expect(heading(page, 'Inicio')).toBeVisible();
+  // Wait for each screen: a second click cancels a pending navigation, and going
+  // back would then leave the app.
   await navigate(page, 'Diario');
+  await expect(page).toHaveURL('/diario');
   await navigate(page, 'Inicio');
+  await expect(page).toHaveURL('/');
   const logout = page.waitForResponse('https://example.invalid/auth/v1/logout*');
   await button(page, 'Cerrar sesión').click();
   expect((await logout).status()).toBe(204);
@@ -175,6 +179,12 @@ async function widths(page: Page) {
       document.documentElement.style.fontSize = size + '%';
     }, scale);
     expect(
+      await page
+        .locator('dialog[open]')
+        .evaluateAll((dialogs) => dialogs.every((d) => d.scrollWidth <= d.clientWidth)),
+      'dialog at ' + width + ' and ' + scale + '%',
+    ).toBe(true);
+    expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
@@ -243,6 +253,81 @@ test('loading, first offline read and pending injection', async ({ page }) => {
   await navigate(page, 'Diario');
   await button(page, 'Mes').click();
   await expect(page.getByRole('button', { name: /hoy, día de inyección/ })).toBeVisible();
+});
+
+test('keep a pending change, then explicitly delete it before signing out', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.addInitScript(() => {
+    // Installed touch devices persist the session across reloads.
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = (query) =>
+      media(['(display-mode: standalone)', '(pointer: coarse)'].includes(query) ? 'all' : query);
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (
+        String(input).startsWith('https://example.invalid/rest/v1/administration') &&
+        init?.method === 'POST'
+      )
+        throw new TypeError('Network error');
+      return original(input, init);
+    };
+  });
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await page.getByRole('link', { name: 'Registrar inyección' }).click();
+  await button(page, 'Ahora').click();
+  await button(page, 'Brazo').click();
+  await button(page, 'Lado izquierdo').click();
+  await button(page, 'Guardar').click();
+  await expect(page.getByText('Guardado en este dispositivo. Pendiente de enviar.')).toBeVisible({
+    timeout: 25000,
+  });
+  await navigate(page, 'Inicio');
+  const count = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const request = indexedDB.open('monjuaro-outbox-00000000-0000-4000-8000-000000000001');
+          request.onerror = () => reject(request.error);
+          request.onupgradeneeded = () => request.transaction?.abort();
+          request.onsuccess = () => {
+            const db = request.result;
+            const entries = db.transaction('entries').objectStore('entries').count();
+            entries.onsuccess = () => resolve(entries.result);
+            entries.onerror = () => reject(entries.error);
+            db.close();
+          };
+        }),
+    );
+  const title = 'Hay 1 cambio sin enviar';
+  const remove = button(page, 'Borrar los cambios y cerrar sesión');
+  await button(page, 'Cerrar sesión').click();
+  await expect(heading(page, title)).toBeFocused();
+  await check(page, title);
+  await widths(page);
+  await button(page, 'Seguir con la sesión abierta').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await count()).toBe(1);
+  expect(await page.evaluate(() => !!localStorage.getItem('monjuaro-auth'))).toBe(true);
+  await button(page, 'Cerrar sesión').click();
+  await expect(heading(page, title)).toBeFocused();
+  await page.reload();
+  await button(page, 'Cerrar sesión').click();
+  await remove.click();
+  await expect(heading(page, title)).toBeFocused();
+  await expect(remove).toBeDisabled();
+  await check(page, title);
+  await widths(page);
+  await page.getByLabel('Escribe BORRAR para confirmar').fill(' borrar ');
+  await remove.click();
+  await signedOut(page);
+  expect(await count()).toBe(0);
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith('monjuaro-auth')),
+    ),
+  ).toEqual([]);
 });
 
 test('a pending weigh-in is visible in Cuerpo and Inicio', async ({ page }) => {

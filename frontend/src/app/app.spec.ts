@@ -1,4 +1,5 @@
-import { SYNC_TRANSPORT } from './core/sync/sync.service';
+import { OUTBOX_STORE_FACTORY, SyncService, SYNC_TRANSPORT } from './core/sync/sync.service';
+import { MemoryOutboxStore } from './core/sync/outbox-store';
 import { FakeServer } from './core/sync/testing/fake-server';
 import { seedWeights } from './features/body/weight-testing';
 import { local } from './shared/dates';
@@ -273,17 +274,86 @@ describe('Access', () => {
     expect(app.querySelector('form,nav')).toBeNull();
   });
   it('returns to the password step with the email only', async () => {
-    const { open, input, button, stable, app, fake } = setup({ factors: one });
+    const { open, input, button, stable, app, fake, store } = setup({ factors: one });
+    // The password fake stores a placeholder. Give the outbox a real test owner.
+    const signIn = fake.client.auth.signInWithPassword.bind(fake.client.auth);
+    vi.spyOn(fake.client.auth, 'signInWithPassword').mockImplementationOnce(async (credentials) => {
+      const result = await signIn(credentials);
+      if (!result.error) storeFakeSession(store, { aal: 'aal1', amr: [] });
+      return result;
+    });
     await open();
     const mail = input('[type=email]', 'persona@example.invalid');
     input('#password', 'inventada');
     button('Continuar').click();
     await stable();
+    expect(TestBed.inject(SyncService).userId).toBe('synthetic-user');
     button('Volver').click();
     await stable();
     expect(fake.calls).toContain('signOut:local');
     expect(app.querySelector<HTMLInputElement>('[type=email]')?.value).toBe(mail.value);
     expect(app.querySelector<HTMLInputElement>('#password')?.value).toBe('');
+  });
+  it('checks a paused outbox from Código without trying to send', async () => {
+    const { open, app, button, stable, fake } = setup({ ...needs, factors: one });
+    await open();
+    const sync = TestBed.inject(SyncService);
+    await sync.enqueueInsert('body_reading', { id: crypto.randomUUID(), notes: 'nota inventada' });
+    await sync.flush();
+    expect(sync.state().paused).toContain('needs-totp');
+    const flush = vi.spyOn(sync, 'flush');
+    const dialog = app.querySelector('app-sign-out dialog') as HTMLDialogElement;
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    button('Volver').click();
+    await stable();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('Hay 1 cambio sin enviar');
+    expect(dialog.textContent).not.toContain('nota inventada');
+    expect(flush).not.toHaveBeenCalled();
+    expect(fake.calls).not.toContain('signOut:local');
+    button('Seguir con la sesión abierta').click();
+    await stable();
+    expect(await sync.pendingSummary()).toHaveLength(1);
+  });
+  it('completes sign-out from Código even if storage becomes unreadable after deletion', async () => {
+    const { open, app, button, stable, input, session, fake } = setup({ ...needs, factors: one });
+    await open();
+    const sync = TestBed.inject(SyncService);
+    const stored = await TestBed.inject(OUTBOX_STORE_FACTORY)(sync.userId!);
+    await sync.enqueueInsert('body_reading', { id: crypto.randomUUID(), notes: 'nota inventada' });
+    await sync.flush();
+    expect(await stored.list()).toHaveLength(1);
+    const dialog = app.querySelector<HTMLDialogElement>('app-sign-out dialog')!;
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    button('Volver').click();
+    await stable();
+    const remove = 'Borrar los cambios y cerrar sesión';
+    button(remove).click();
+    input('#confirm-delete', 'BORRAR');
+    // The next read would fail. A committed deletion needs no further read.
+    const read = vi
+      .spyOn(MemoryOutboxStore.prototype, 'list')
+      .mockRejectedValueOnce(new DOMException('lectura fallida', 'UnknownError'));
+    button(remove).click();
+    await stable();
+    expect(read).not.toHaveBeenCalled();
+    await expect(stored.list()).rejects.toMatchObject({ name: 'UnknownError' });
+    expect(await stored.list()).toEqual([]);
+    expect(session.state).toBe('signed-out');
+    expect(fake.calls).toContain('signOut:local');
+    expect(app.textContent).not.toContain('No se han podido borrar los cambios');
+    expect(app.textContent).not.toContain('lectura fallida');
+    stored.close();
   });
   it('uses the available name if the second name is taken', async () => {
     const { open, session, button, stable } = setup({
