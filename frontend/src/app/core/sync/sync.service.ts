@@ -157,7 +157,11 @@ export class SyncService implements OnDestroy {
     refresh: async () => toGate(await this.session.refresh()) ?? 'needs-sign-in',
   };
 
-  private readonly onOnline = () => void this.engine?.then((e) => e.kick());
+  private readonly onOnline = () =>
+    void this.engine?.then(
+      (e) => e.kick(),
+      () => undefined,
+    );
 
   constructor() {
     globalThis.addEventListener?.('online', this.onOnline);
@@ -199,7 +203,9 @@ export class SyncService implements OnDestroy {
 
   /** The entries of a table on this device, with values: only for showing them, never to log. */
   localEntries(table: SyncTable): Promise<OutboxEntry[]> {
-    return this.engine ? this.engine.then((e) => e.localEntries(table)) : Promise.resolve([]);
+    return this.engineUser
+      ? this.withEngine(async (e) => e.localEntries(table))
+      : Promise.resolve([]);
   }
 
   /** The user whose outbox is open, or null. */
@@ -264,10 +270,36 @@ export class SyncService implements OnDestroy {
   }
 
   private async withEngine<T>(work: (engine: SyncEngine) => Promise<T>): Promise<T> {
-    if (!this.engine) {
-      throw new SyncError('closed');
+    return work(await this.currentEngine());
+  }
+
+  /**
+   * The open outbox. If it failed to open (IndexedDB unavailable for a moment), it is opened
+   * again here, once for every call made meanwhile, and only while the stored session is still
+   * the one of its user: after a sign-out or another sign-in, none is opened.
+   */
+  private currentEngine(): Promise<SyncEngine> {
+    if (this.engine) {
+      return this.engine;
     }
-    return work(await this.engine);
+    const userId = this.engineUser;
+    if (!userId || readStoredUserId(this.store) !== userId) {
+      return Promise.reject(new SyncError('closed'));
+    }
+    return this.startEngine(userId);
+  }
+
+  /** Opens the outbox of userId. A failed opening is forgotten, so the next call tries again. */
+  private startEngine(userId: string): Promise<SyncEngine> {
+    const generation = ++this.generation;
+    const opening = this.openEngine(userId, generation);
+    this.engine = opening;
+    opening.catch(() => {
+      if (this.engine === opening) {
+        this.engine = null;
+      }
+    });
+    return opening;
   }
 
   private async onSession(state: SessionState): Promise<void> {
@@ -287,12 +319,18 @@ export class SyncService implements OnDestroy {
     if (userId !== this.engineUser) {
       await this.closeEngine();
       this.engineUser = userId;
-      this.engine = this.openEngine(userId, ++this.generation);
+      this.startEngine(userId);
     }
-    const opening = this.engine;
-    const engine = await opening;
+    let engine: SyncEngine;
+    const opening = this.currentEngine();
+    try {
+      engine = await opening;
+    } catch {
+      // It could not open: the next call opens it again.
+      return;
+    }
     if (opening === this.engine) {
-      engine?.sessionChanged();
+      engine.sessionChanged();
     }
   }
 
