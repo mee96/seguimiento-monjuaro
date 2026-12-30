@@ -75,6 +75,8 @@ on phones and tablets and a side rail from 1024 px.
   `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
 - The lazy home screen in `src/app/features/home/` summarises connected treatment, weight, measurement and diary data. Only its header moves, respecting reduced motion.
+- A loading message is visible before the app starts and while the shell checks
+  the session.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.

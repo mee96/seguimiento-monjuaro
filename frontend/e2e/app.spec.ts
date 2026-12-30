@@ -50,6 +50,22 @@ test.describe('wrong code', () => {
 function navigate(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
 }
+test('says it is loading before the app starts and while the session is checked', async ({
+  page,
+}) => {
+  const held: (() => void)[] = [];
+  let hold = true;
+  await page.route(/\/(main|chunk)-[^/]+\.js$/, async (route) => {
+    if (hold) await new Promise<void>((resolve) => held.push(resolve));
+    await route.fallback();
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  await expect(page.getByText('Cargando…', { exact: true })).toBeVisible();
+  hold = false;
+  for (const release of held) release();
+  await signedOut(page);
+  await expect(page.getByText('Cargando…', { exact: true })).toHaveCount(0);
+});
 test('the published policy blocks other sites and allows the QR image', async ({ context }) => {
   // A page without the shared fixture, which fails on the console error expected here.
   const page = await context.newPage();
