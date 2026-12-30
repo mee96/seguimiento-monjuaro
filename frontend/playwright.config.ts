@@ -14,7 +14,7 @@ export default defineConfig({
   },
   webServer: {
     command:
-      'node scripts/set-env.mjs && ng build --configuration production && node e2e/server.ts',
+      'node scripts/set-env.mjs && ng build --configuration production && node scripts/set-headers.mjs && node e2e/server.ts',
     env: { SUPABASE_URL: 'https://example.invalid', SUPABASE_ANON_KEY: 'sb_publishable_fake' },
     url: baseURL,
     timeout: 120000,

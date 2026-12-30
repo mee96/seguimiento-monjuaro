@@ -9,8 +9,9 @@
     "prewatch": "npm run set-env",
     "start": "ng serve",
     "build": "ng build",
+    "postbuild": "node scripts/set-headers.mjs",
     "watch": "ng build --watch --configuration development",
-    "test": "node --test scripts/set-env.test.mjs && ng test",
+    "test": "node --test scripts/set-env.test.mjs scripts/set-headers.test.mjs && ng test",
     "lint": "ng lint",
     "e2e": "playwright test"
   },
