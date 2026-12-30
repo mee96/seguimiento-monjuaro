@@ -7,12 +7,6 @@
     <p role="status">Guardado en este dispositivo.</p>
   }
   <app-read-status [store]="store" />
-  @if (info === 'added') {
-    <p role="status">Añadido a los datos de ejemplo. Se perderá al recargar.</p>
-  }
-  @if (info === 'edited') {
-    <p role="status">Cambios aplicados a los datos de ejemplo. Se perderán al recargar.</p>
-  }
   <div class="grid">
     <div class="stack">
       @if (latest) {
@@ -32,15 +26,15 @@
     </div>
     <section class="card">
       <h2>Medidas</h2>
-      <small>Datos de ejemplo</small>
+      <app-read-status [store]="measurements" />
       <button routerLink="/registrar/medidas">Registrar medidas</button>
     </section>
   </div>
   <div class="grid">
-    @for (z of zones; track z.id) {
+    @for (z of zones(); track z.id) {
       <section class="card" [class.full]="z.id === 'hip'">
         <h3>{{ z.name }}</h3>
-        @if (z.latest) {
+        @if (measurements.known() && z.latest) {
           <strong>{{ cm(z.latest.valueCm) }} el {{ label(z.latest.measuredOn) }}</strong>
           @if (z.base && z.latest !== z.base) {
             <p>
@@ -48,7 +42,7 @@
               {{ change(z.latest, z.base) }}
             </p>
           }
-        } @else {
+        } @else if (measurements.known()) {
           <p>{{ z.history.length ? 'Solo datos históricos' : 'Sin registrar' }}</p>
         }
         @if (z.history.length) {
@@ -59,21 +53,36 @@
                 <strong
                   >{{ label(r.measuredOn, { dateStyle: 'long' }) }} · {{ cm(r.valueCm) }}</strong
                 >
-                @if (r === z.base || r.isHistorical) {
+                @if ((measurements.known() && r === z.base) || r.isHistorical) {
                   <div class="tags">
                     <small>{{ r.isHistorical ? 'Histórico' : 'Línea base' }}</small>
                   </div>
                 }
-                <button
-                  class="secondary"
-                  routerLink="/registrar/medidas"
-                  [info]="{ measuredOn: r.measuredOn, zoneId: z.id }"
-                  [attr.aria-label]="
-                    'Corregir ' + z.name + ' del ' + label(r.measuredOn, { dateStyle: 'long' })
-                  "
-                >
-                  Corregir
-                </button>
+                <app-save-status [store]="measurements" table="measurement_value" [row]="r" />
+                @if (measurements.parent(r); as parent) {
+                  @if (
+                    measurements.status(parent) === 'failed' ||
+                    measurements.status(parent) === 'conflict'
+                  ) {
+                    <app-save-status
+                      [store]="measurements"
+                      table="measurement_zone"
+                      [row]="parent"
+                    />
+                  }
+                }
+                @if (measurements.editable(r)) {
+                  <button
+                    class="secondary"
+                    routerLink="/registrar/medidas"
+                    [info]="{ edit: r.id }"
+                    [attr.aria-label]="
+                      'Corregir ' + z.name + ' del ' + label(r.measuredOn, { dateStyle: 'long' })
+                    "
+                  >
+                    Corregir
+                  </button>
+                }
               </section>
             }
           </details>

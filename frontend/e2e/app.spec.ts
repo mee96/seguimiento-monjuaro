@@ -222,9 +222,16 @@ test('loading, first offline read and pending injection', async ({ page }) => {
   await expect(page.getByText('Sin conexión. Puede que falten registros.')).toBeVisible({
     timeout: 25000,
   });
-  await expect(page.getByText(/Todavía no hay|No hay próximas/)).toHaveCount(0);
+  await expect(page.getByText(/Todavía no hay|No hay próximas|Ninguna zona medida/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Registrar inyección' })).toHaveCount(0);
   await check(page, 'Inicio');
+  await widths(page);
+  await page.getByRole('link', { name: 'Registrar medidas' }).click();
+  await expect(
+    page.getByText('Hace falta conexión para comprobar las medidas de ese día.'),
+  ).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(0);
+  await check(page, 'Medidas');
   await widths(page);
   await navigate(page, 'Tratamiento');
   await expect(
@@ -364,6 +371,24 @@ test('a pending weigh-in is visible in Cuerpo and Inicio', async ({ page }) => {
   await expect(page.getByText(/Pendiente de enviar/)).toHaveCount(0);
   await expect(heading(page, '71,25 kg')).toBeVisible();
 });
+test('a failed measurement read leaves weight and treatment available', async ({ page }) => {
+  await page.route('**/rest/v1/measurement_value*', (route) =>
+    route.fulfill({ json: [{ id: 'invalid' }] }),
+  );
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Registrar inyección' })).toBeVisible();
+  await expect(page.getByText(/Ninguna zona medida|Últimas medidas/)).toHaveCount(0);
+  await navigate(page, 'Cuerpo');
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.getByText('Sin registrar')).toHaveCount(0);
+  await button(page, 'Registrar medidas').click();
+  await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(0);
+});
 test('failed weight read leaves treatment available', async ({ page }) => {
   await page.route('**/rest/v1/body_reading*', (route) =>
     route.fulfill({ json: [{ id: 'invalid' }] }),
@@ -458,4 +483,40 @@ test.describe('version selection', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('No hay ningún registro con dos versiones.')).toBeVisible();
   });
+});
+
+test('a pending measurement reaches Cuerpo and Inicio and then syncs', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await expect(page.getByText('Cintura · 78,5 cm')).toBeVisible();
+  await page.getByRole('link', { name: 'Registrar medidas' }).click();
+  await button(page, 'Hoy').click();
+  await page.getByLabel('Brazo izquierdo (cm)').fill('27,3');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/measurement_value*', async (route) => {
+    if (route.request().method() === 'POST') await gate;
+    await route.fallback();
+  });
+  const history = page.getByLabel('Historial de Brazo izquierdo');
+  try {
+    await button(page, 'Guardar').click();
+    await expect(page.getByText('Guardado en este dispositivo.', { exact: true })).toBeVisible();
+    await history.click();
+    await expect(
+      page.getByText('Guardado en este dispositivo. Pendiente de enviar.'),
+    ).toBeVisible();
+    await check(page, 'Cuerpo');
+    await widths(page);
+    await navigate(page, 'Inicio');
+    await expect(page.getByText('Brazo izquierdo · 27,3 cm')).toBeVisible();
+  } finally {
+    release();
+  }
+  await navigate(page, 'Cuerpo');
+  await history.click();
+  await expect(page.getByText(/Pendiente de enviar/)).toHaveCount(0);
+  await expect(page.getByText(/27,3 cm el/)).toBeVisible();
 });

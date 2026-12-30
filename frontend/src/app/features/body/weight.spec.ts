@@ -108,12 +108,9 @@ describe('Weigh-ins', () => {
 
 it('renders an empty history without a zero or a latest weight', async () => {
   TestBed.configureTestingModule({
-    providers: [
-      provideRouter([]),
-      { provide: MeasurementStore, useValue: { rows: () => [] } },
-      ...treatmentProviders(),
-    ],
+    providers: [provideRouter([]), ...treatmentProviders()],
   });
+  await TestBed.inject(MeasurementStore).reload();
   await TestBed.inject(WeightStore).reload();
   const fixture = TestBed.createComponent(BodyPage);
   fixture.detectChanges();

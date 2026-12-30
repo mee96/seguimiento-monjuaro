@@ -17,7 +17,7 @@ import { TreatmentStatus } from './treatment-status';
             <app-icon [name]="row.icon" /><span
               ><strong>{{ row.name }}</strong
               >{{ row.line }}
-              @if (row.icon !== 'syringe' && row.icon !== 'cal' && row.icon !== 'scale') {
+              @if (row.icon === 'book') {
                 <small>Datos de ejemplo</small>
               }</span
             ><app-icon name="right" />

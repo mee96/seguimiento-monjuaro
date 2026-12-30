@@ -5,7 +5,7 @@ import { doseValue, sides, sites } from '../treatment/treatment';
 
 const unreadable = 'No se puede mostrar este dato.';
 type Format = (value: string, row: JsonObject, zone: string) => string;
-type Link = 'prescription_id' | 'planned_dose_id' | 'device_id';
+type Link = 'prescription_id' | 'planned_dose_id' | 'device_id' | 'zone_id';
 export type ReferenceLabel = (column: Link, id: string) => string;
 type Field = [string, string, (Format | 'flag')?];
 interface Schema {
@@ -95,6 +95,22 @@ const schemas: Partial<Record<SyncTable, Schema>> = {
       notes,
     ],
   },
+  measurement_zone: {
+    name: 'Zona de medición',
+    fields: [
+      ['name', 'Nombre'],
+      ['side', 'Lado', choice({ none: 'Sin lado', left: 'Izquierdo', right: 'Derecho' })],
+    ],
+  },
+  measurement_value: {
+    name: 'Medida',
+    fields: [
+      ['measured_on', 'Día', day],
+      ['zone_id', 'Zona'],
+      ['value_cm', 'Medida', amount(10, 200, 1, ' cm')],
+      ['is_historical', 'Histórico', 'flag'],
+    ],
+  },
   body_reading: {
     name: 'Pesaje',
     fields: [
@@ -149,7 +165,10 @@ function display(
   if (!row || value == null || value === '') return 'Sin indicar';
   if (!format) {
     if (typeof value !== 'string') return unreadable;
-    return key === 'prescription_id' || key === 'planned_dose_id' || key === 'device_id'
+    return key === 'prescription_id' ||
+      key === 'planned_dose_id' ||
+      key === 'device_id' ||
+      key === 'zone_id'
       ? reference(key, value)
       : value;
   }
@@ -168,7 +187,11 @@ export function compare(c: SyncConflict, zone: string, reference: ReferenceLabel
   const date = display(mine ?? c.server, schema.fields[0], zone, reference);
   const title =
     schema.name +
-    (date === unreadable || date === 'Sin indicar' ? '' : ' del ' + date.split(/,| · /)[0]);
+    (date === unreadable || date === 'Sin indicar'
+      ? ''
+      : c.table === 'measurement_zone'
+        ? ' · ' + date
+        : ' del ' + date.split(/,| · /)[0]);
   const blocks = [
     { heading: 'Tu cambio en este dispositivo', row: mine },
     { heading: 'Lo que hay en el servidor', row: c.server },

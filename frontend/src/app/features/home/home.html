@@ -85,20 +85,28 @@
     <a routerLink="/diario">Abrir el diario</a>
   </section>
   <section class="card">
-    <small>Datos de ejemplo</small>
     <h2>Medidas de este mes</h2>
-    <div class="progress">
-      <span aria-hidden="true" [style.--fill]="(measures.count / areas) * 100 + '%'"
-        >{{ measures.count || '–' }}/{{ areas }}</span
-      >
-      <p>
-        {{
-          measures.count
-            ? measures.count + ' de ' + areas + ' zonas medidas en ' + month
-            : 'Ninguna zona medida en ' + month
-        }}
-      </p>
-    </div>
+    @if (
+      measurements.problem() === 'error' ||
+      measurements.loading() !== treatment.loading() ||
+      measurements.problem() !== treatment.problem()
+    ) {
+      <app-read-status [store]="measurements" />
+    }
+    @if (measures(); as measures) {
+      <div class="progress">
+        <span aria-hidden="true" [style.--fill]="(measures.count / areas) * 100 + '%'"
+          >{{ measures.count || '–' }}/{{ areas }}</span
+        >
+        <p>
+          {{
+            measures.count
+              ? measures.count + ' de ' + areas + ' zonas medidas en ' + month
+              : 'Ninguna zona medida en ' + month
+          }}
+        </p>
+      </div>
+    }
     <a routerLink="/registrar/medidas">Registrar medidas</a>
   </section>
   <section class="card">
@@ -128,28 +136,29 @@
     <a routerLink="/registrar/peso">Registrar peso</a>
   </section>
   <section class="card">
-    <small>Datos de ejemplo</small>
-    <h2>Últimas medidas</h2>
-    @if (measures.day) {
-      <p>{{ label(measures.day) }}</p>
-      @for (z of measures.latest; track z.id) {
-        @if (z.latest) {
-          <div>
-            <b>{{ z.name }} · {{ cm(z.latest.valueCm) }}</b>
-            @if (z.base && z.latest !== z.base) {
-              <p>
-                Diferencia calculada frente a la línea base del {{ label(z.base.measuredOn) }}:
-                {{ change(z.latest, z.base) }}
-              </p>
-            }
-          </div>
+    <h2>{{ measurements.known() ? 'Últimas medidas' : 'Medidas' }}</h2>
+    @if (measures(); as measures) {
+      @if (measures.day) {
+        <p>{{ label(measures.day) }}</p>
+        @for (z of measures.latest; track z.id) {
+          @if (z.latest) {
+            <div>
+              <b>{{ z.name }} · {{ cm(z.latest.valueCm) }}</b>
+              @if (z.base && z.latest !== z.base) {
+                <p>
+                  Diferencia calculada frente a la línea base del {{ label(z.base.measuredOn) }}:
+                  {{ change(z.latest, z.base) }}
+                </p>
+              }
+            </div>
+          }
         }
+        @if (measures.more) {
+          <p>Y {{ measures.more }} {{ measures.more === 1 ? 'zona' : 'zonas' }} más.</p>
+        }
+      } @else {
+        <p>Sin registrar</p>
       }
-      @if (measures.more) {
-        <p>Y {{ measures.more }} {{ measures.more === 1 ? 'zona' : 'zonas' }} más.</p>
-      }
-    } @else {
-      <p>Sin registrar</p>
     }
     <a routerLink="/cuerpo">Ver todas en Cuerpo</a>
   </section>
