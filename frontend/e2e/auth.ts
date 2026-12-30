@@ -208,9 +208,11 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
             return route.fulfill({ json: session(true) });
           }
           case 'POST /auth/v1/logout':
-            signedIn = false;
+            // A read that started before the reply is still part of the session.
             challenged = false;
-            return route.fulfill({ status: 204 });
+            await route.fulfill({ status: 204 });
+            signedIn = false;
+            return;
         }
       }
       errors.push('Unexpected request: ' + url.origin + url.pathname);
