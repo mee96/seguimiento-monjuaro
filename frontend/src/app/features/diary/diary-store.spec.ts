@@ -269,6 +269,40 @@ it('changes intensity, deletes just one symptom, clears and registers with new i
   expect(server.rows('diary_section').has(old)).toBe(false);
   expect(server.rows('diary_symptom').has(ids[0])).toBe(false);
 });
+it.each(['network failure', 'rejection'])(
+  'registers again from a new editor only after the removal, after a %s',
+  async (failure) => {
+    const { store, server, sync, refresh } = setup();
+    server.seed('diary_day', day);
+    server.seed('diary_section', { id: 's', day_id: 'day', section: 'pain', state: 'recorded' });
+    server.seed('diary_symptom', {
+      id: 'y',
+      day_id: 'day',
+      category: 'pain',
+      kind: 'joint',
+      intensity: 2,
+    });
+    await store.reload();
+    await sync.pause('locked');
+    await store.open(date, pain)({});
+    await store.reload();
+    await store.open(date, pain)({ symptoms: { joint: { intensity: 3 } } });
+    const rejected = failure === 'rejection';
+    server.failNext('remove', rejected ? { code: '23514' } : { httpStatus: 0 });
+    await sync.resume('locked');
+    await refresh();
+    expect(await sync.conflicts()).toEqual([]);
+    expect(server.rows('diary_section').has('s')).toBe(true);
+    if (rejected) {
+      expect(store.statusFor(date, pain)).toBe('failed');
+      await store.retry('diary_section', 's');
+      await refresh();
+      expect(sync.state().complete).toBe(true);
+      expect(server.rows('diary_section').has('s')).toBe(false);
+      expect([...server.rows('diary_symptom').values()]).toMatchObject([{ intensity: 3 }]);
+    }
+  },
+);
 it('keeps external values without a section and rejects invalid reads', async () => {
   const { store, server } = setup();
   server.seed('diary_day', { ...day, mood: '4', sleep_h: '7.25' });

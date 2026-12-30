@@ -240,6 +240,16 @@ export class DiaryStore extends RecordStore<Row, ReturnType<typeof empty>> {
     );
   }
 
+  // The server keeps one section and one symptom of each kind per day. A new row waits for
+  // the removal of the previous one, also when an earlier editor queued it.
+  private async removals(date: string, table: Table, section: Section, patch: JsonObject) {
+    const ids = this.rows(date)
+      .filter((r) => r.table === table && belongs(r, section) && r.data['kind'] === patch['kind'])
+      .map((r) => r.id);
+    const entries = await this.sync.localEntries(table);
+    return entries.filter((e) => e.kind === 'delete' && ids.includes(e.rowId)).map((e) => e.opId);
+  }
+
   // Keep the bases the editor opened on. Only successful local steps advance its copy.
   open(date: string, section: Section) {
     const session = this.session;
@@ -271,7 +281,10 @@ export class DiaryStore extends RecordStore<Row, ReturnType<typeof empty>> {
         const row = rowOf(table, data);
         const options = {
           dayId: table === 'diary_day' ? undefined : dayId,
-          dependsOn: dependency ? [dependency] : [],
+          dependsOn: [
+            ...(dependency ? [dependency] : []),
+            ...(old ? [] : await this.removals(date, table, section, patch!)),
+          ],
         };
         const version = old ? this.base(table, old) : 1;
         if (!version || session !== this.session) throw new Error();
