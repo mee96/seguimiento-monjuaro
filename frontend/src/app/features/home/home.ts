@@ -41,10 +41,14 @@ export class Home {
   protected readonly count = this.days[this.days.length - 1].count;
   protected readonly total = sections.length;
   protected readonly areas = zones.length;
-  protected readonly measures = measurementSummary(this.today, inject(MeasurementStore).rows());
+  protected readonly measurements = inject(MeasurementStore);
+  protected readonly measures = computed(() =>
+    this.measurements.known() ? measurementSummary(this.today, this.measurements.rows()) : null,
+  );
   protected readonly weight = computed(() => weightSummary(this.weights.firsts()));
   constructor() {
     this.weights.start();
+    this.measurements.start();
   }
   protected readonly shortDay = shortDay;
   protected readonly label = label;

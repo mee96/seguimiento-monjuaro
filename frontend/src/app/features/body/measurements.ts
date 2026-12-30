@@ -79,7 +79,7 @@ export function check(
     const { raw, correction } = entry;
     const existing = rows.find((r) => r.zoneId === zoneId && r.measuredOn === day);
     const valueCm = parse(raw, 10, 200, 1);
-    if (existing !== correction) errors[zoneId] = conflict;
+    if (existing?.id !== correction?.id) errors[zoneId] = conflict;
     else if (valueCm === null)
       errors[zoneId] = 'Escribe una medida entre 10 y 200 cm, con un decimal como máximo.';
     else

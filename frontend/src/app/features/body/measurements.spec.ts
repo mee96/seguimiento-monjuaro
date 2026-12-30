@@ -1,10 +1,21 @@
 import { TestBed } from '@angular/core/testing';
+import { treatmentProviders, settle } from '../treatment/treatment-testing';
+import { SYNC_TRANSPORT } from '../../core/sync/sync.service';
+import { FakeServer } from '../../core/sync/testing/fake-server';
+import { seedMeasurements } from './measurement-testing';
 import { NOW, ZONE } from '../../shared/clock';
 import { shift } from '../../shared/dates';
 import { MeasurementStore } from './measurement-store';
 import { check, change, summaries } from './measurements';
 
 const today = '2027-01-02';
+async function setup() {
+  TestBed.configureTestingModule({ providers: treatmentProviders() });
+  const store = TestBed.inject(MeasurementStore);
+  seedMeasurements(TestBed.inject(SYNC_TRANSPORT) as FakeServer, store.today());
+  await store.reload();
+  return store;
+}
 describe('Tape measurements', () => {
   it.each([
     ['10', 10],
@@ -26,8 +37,8 @@ describe('Tape measurements', () => {
       expect(result.changes).toEqual([]);
     },
   );
-  it('keeps the two sides separate and ignores untouched rows', () => {
-    const store = TestBed.inject(MeasurementStore);
+  it('keeps the two sides separate and ignores untouched rows', async () => {
+    const store = await setup();
     const before = store.rows();
     const day = before.find((r) => r.zoneId === 'hip')!.measuredOn;
     const result = check(
@@ -37,15 +48,16 @@ describe('Tape measurements', () => {
       before,
       true,
     );
-    store.apply(result.changes);
+    await store.prepare(result.changes)();
+    await settle();
     expect(store.rows().slice(0, before.length)).toEqual(before);
     expect(store.rows().slice(before.length)).toMatchObject([
       { zoneId: 'leftArm', valueCm: 28, isHistorical: true },
       { zoneId: 'rightArm', valueCm: 28.5, isHistorical: true },
     ]);
   });
-  it('recomputes independent baselines after corrections and excludes earlier and later historical data', () => {
-    const store = TestBed.inject(MeasurementStore);
+  it('recomputes independent baselines after corrections and excludes earlier and later historical data', async () => {
+    const store = await setup();
     const rows = () => summaries(store.rows());
     const [neck, chest, waist, , , left] = rows();
     expect(neck.history).toEqual([]);
@@ -55,11 +67,12 @@ describe('Tape measurements', () => {
     expect(waist.base?.valueCm).toBe(80);
     expect(left.base?.measuredOn).not.toBe(waist.base?.measuredOn);
     expect(change(waist.latest!, waist.base!)).toBe('−0,5 cm');
-    store.apply(
+    await store.prepare(
       check(store.today(), store.today(), { waist: { raw: '81' } }, store.rows(), true).changes,
-    );
+    )();
+    await settle();
     const base = waist.base!;
-    store.apply(
+    await store.prepare(
       check(
         base.measuredOn,
         store.today(),
@@ -67,7 +80,9 @@ describe('Tape measurements', () => {
         store.rows(),
         true,
       ).changes,
-    );
+      { waist: { raw: '80.1', correction: base } },
+    )();
+    await settle();
     expect(rows()[2].base).toEqual({ ...base, valueCm: 80.1 });
     expect(rows()[2].latest).toEqual(waist.latest);
     expect(rows()[2].history.map((r) => r.valueCm)).toEqual([81, 79.5, 80.1, 81]);
@@ -76,6 +91,7 @@ describe('Tape measurements', () => {
     let now = new Date('2027-01-01T22:59:59Z');
     TestBed.configureTestingModule({
       providers: [
+        ...treatmentProviders(),
         { provide: NOW, useValue: () => now },
         { provide: ZONE, useValue: () => 'Europe/Madrid' },
       ],

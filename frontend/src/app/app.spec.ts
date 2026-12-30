@@ -1,6 +1,7 @@
 import { OUTBOX_STORE_FACTORY, SyncService, SYNC_TRANSPORT } from './core/sync/sync.service';
 import { MemoryOutboxStore } from './core/sync/outbox-store';
 import { FakeServer } from './core/sync/testing/fake-server';
+import { seedMeasurements } from './features/body/measurement-testing';
 import { seedWeights } from './features/body/weight-testing';
 import { local } from './shared/dates';
 import { NOW, ZONE } from './shared/clock';
@@ -63,6 +64,10 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
     ],
   });
   const zone = TestBed.inject(ZONE)();
+  seedMeasurements(
+    TestBed.inject(SYNC_TRANSPORT) as FakeServer,
+    local(TestBed.inject(NOW)(), zone).day,
+  );
   seedWeights(
     TestBed.inject(SYNC_TRANSPORT) as FakeServer,
     local(TestBed.inject(NOW)(), zone).day,
@@ -584,8 +589,8 @@ describe('Treatment navigation', () => {
 describe('Measurement navigation', () => {
   const route = '/registrar/medidas';
   const date = 'input[type=date]';
-  const add = 'Añadir a los datos de ejemplo';
-  const apply = 'Aplicar a los datos de ejemplo';
+  const add = 'Guardar';
+  const apply = 'Guardar';
   it('shows a new measurement on returning home without reloading', async () => {
     const { open, app, button, input, stable } = setup(ready);
     await open('/');
@@ -619,7 +624,7 @@ describe('Measurement navigation', () => {
     input('#neck', '10,0');
     button(add).click();
     await stable();
-    expect(app.textContent).toContain('Añadido a los datos de ejemplo.');
+    expect(app.textContent).toContain('Guardado en este dispositivo.');
     expect(app.textContent).toContain('10,0 cm');
   });
   it('requires explicit correction when a day conflicts and keeps the original identity and flag', async () => {
@@ -642,7 +647,7 @@ describe('Measurement navigation', () => {
     expect(router.url).toBe('/cuerpo');
     expect(store.rows()).toHaveLength(7);
     expect(store.rows().find((r) => r.id === chest.id)).toEqual({ ...chest, valueCm: 91.5 });
-    expect(app.textContent).toContain('Cambios aplicados a los datos de ejemplo.');
+    expect(app.textContent).toContain('Guardado en este dispositivo.');
   });
   it('opens the chosen history entry without URL data, rejects an empty correction and allows undo', async () => {
     const { open, app, stable, button, input, router } = setup(ready);

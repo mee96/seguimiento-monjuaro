@@ -13,13 +13,16 @@ import { SessionService } from '../../core/auth/session.service';
 import { label } from '../../shared/dates';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { ScreenHeader } from '../../shared/screen-header';
+import { Blocked, Save } from '../../shared/record-store';
+import { ReadStatus } from '../../shared/sync-status';
+import { BlockedNotice } from '../../shared/blocked-notice';
 import { MeasurementStore } from './measurement-store';
 import { check, cm, conflict, Entries, Measurement, summaries, ZoneId } from './measurements';
 import { decimal } from './weight';
 
 @Component({
   selector: 'app-measurement-form',
-  imports: [ScreenHeader, LeaveDialog],
+  imports: [ReadStatus, BlockedNotice, ScreenHeader, LeaveDialog],
   templateUrl: './measurement-form.html',
   styleUrls: ['../../shared/form.scss', '../treatment/layout.scss', '../treatment/options.scss'],
 })
@@ -63,16 +66,20 @@ export class MeasurementForm {
         entry,
         existing,
         previous: zone.regular.find((r) => r.measuredOn < before),
-        error: this.attempted() || error === conflict ? error : undefined,
+        error:
+          this.saving() || this.failed() || this.blocked()
+            ? undefined
+            : this.attempted() || error === conflict
+              ? error
+              : undefined,
       };
     });
   });
   constructor() {
-    const info = this.router.currentNavigation()?.extras.info as Partial<Measurement> | undefined;
-    const row = this.store
-      .rows()
-      .find((r) => r.measuredOn === info?.measuredOn && r.zoneId === info?.zoneId);
-    if (row) {
+    this.store.start();
+    const info = this.router.currentNavigation()?.extras.info as { edit?: string } | undefined;
+    const row = this.store.rows().find((r) => r.id === info?.edit);
+    if (row && this.store.editable(row)) {
       this.day.set(row.measuredOn);
       this.correct(row);
     }
@@ -83,6 +90,7 @@ export class MeasurementForm {
     return JSON.stringify([this.day(), this.historical(), this.entries()]);
   }
   canLeave() {
+    if (!this.submitted && this.saving() && this.session.state === 'ready') return false;
     return (
       this.submitted ||
       this.session.state !== 'ready' ||
@@ -135,16 +143,31 @@ export class MeasurementForm {
     this.entries.set(next);
     this.focus('#correct-' + id);
   }
-  protected submit() {
-    if (this.submitted) return;
-    this.attempted.set(true);
-    const { changes } = this.validate();
-    if (!changes.length) {
-      this.focus('[aria-invalid="true"], #empty');
+  protected readonly saving = signal(false);
+  protected readonly failed = signal(false);
+  protected readonly blocked = signal<Blocked['status'] | null>(null);
+  private pending?: Save;
+  protected async submit() {
+    if (this.submitted || this.saving() || this.blocked() || !this.store.known()) return;
+    if (!this.pending) {
+      this.attempted.set(true);
+      const { changes } = this.validate();
+      if (!changes.length) {
+        this.focus('[aria-invalid="true"], #empty');
+        return;
+      }
+      this.pending = this.store.prepare(changes, this.entries());
+    }
+    this.saving.set(true);
+    try {
+      await this.pending();
+    } catch (error) {
+      if (error instanceof Blocked) this.blocked.set(error.status);
+      else this.failed.set(true);
+      this.saving.set(false);
       return;
     }
     this.submitted = true;
-    this.store.apply(changes);
-    void this.router.navigateByUrl('/cuerpo', { info: this.correcting() ? 'edited' : 'added' });
+    void this.router.navigateByUrl('/cuerpo', { info: 'saved' });
   }
 }

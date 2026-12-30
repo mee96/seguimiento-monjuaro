@@ -30,10 +30,12 @@ export class BodyPage {
   protected readonly info = inject(Router).currentNavigation()?.extras.info;
   constructor() {
     this.store.start();
+    this.measurements.start();
   }
 
   protected readonly history = computed(() => groups(this.store.rows(), this.zone));
-  protected readonly zones = summaries(inject(MeasurementStore).rows());
+  protected readonly measurements = inject(MeasurementStore);
+  protected readonly zones = computed(() => summaries(this.measurements.rows()));
   protected readonly cm = cm;
   protected readonly change = change;
   protected readonly label = label;

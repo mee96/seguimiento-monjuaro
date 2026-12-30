@@ -16,6 +16,7 @@ import { ZONE } from '../../shared/clock';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { ScreenHeader } from '../../shared/screen-header';
 import { label } from '../../shared/dates';
+import { MeasurementStore } from '../body/measurement-store';
 import { WeightStore } from '../body/weight-store';
 import { TreatmentStore } from '../treatment/treatment-store';
 import { compare, ReferenceLabel } from './comparison';
@@ -38,9 +39,11 @@ export class Conflicts {
   private readonly dialog = viewChild.required(LeaveDialog);
   private readonly rows = signal<SyncConflict[] | null>(null);
   private readonly treatment = inject(TreatmentStore);
+  private readonly measurements = inject(MeasurementStore);
   private readonly weights = inject(WeightStore);
   // A referenced row may not be available offline. Keep its identity in that case.
   private readonly reference: ReferenceLabel = (key, id) => {
+    if (key === 'zone_id') return this.measurements.zoneName(id) ?? id;
     if (key === 'device_id') return this.weights.device(id)?.name ?? id;
     if (key === 'planned_dose_id') {
       const plan = this.treatment.plans.find((p) => p.id === id);
@@ -61,6 +64,7 @@ export class Conflicts {
   constructor() {
     this.treatment.start();
     this.weights.start();
+    this.measurements.start();
     effect(() => {
       if (this.sync.state().loaded) void this.refresh();
     });

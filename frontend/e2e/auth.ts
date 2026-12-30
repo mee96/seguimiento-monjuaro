@@ -79,6 +79,29 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           created_at: '2020-01-01T10:00:00Z',
         },
       ],
+      measurement_zone: [
+        {
+          id: '00000000-0000-4000-8000-000000000006',
+          version: 1,
+          name: 'Cintura',
+          side: 'none',
+          view: 'front',
+          sort_order: 3,
+          tape_instructions: null,
+          active: true,
+        },
+      ],
+      measurement_value: [
+        {
+          id: '00000000-0000-4000-8000-000000000007',
+          version: 1,
+          zone_id: '00000000-0000-4000-8000-000000000006',
+          session_id: null,
+          measured_on: '2020-01-03',
+          value_cm: '78.5',
+          is_historical: false,
+        },
+      ],
       body_reading: [
         {
           id: '00000000-0000-4000-8000-000000000005',
@@ -146,13 +169,17 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           }
         }
         const table = url.pathname.match(
-          /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading)$/,
+          /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading|measurement_zone|measurement_value)$/,
         )?.[1];
         if (signedIn && table && request.method() === 'GET')
           return route.fulfill({ json: tables[table] });
         if (
           signedIn &&
-          (table === 'administration' || table === 'body_reading' || table === 'device') &&
+          (table === 'administration' ||
+            table === 'body_reading' ||
+            table === 'device' ||
+            table === 'measurement_zone' ||
+            table === 'measurement_value') &&
           request.method() === 'POST'
         ) {
           const row = { ...request.postDataJSON(), version: 1 };
