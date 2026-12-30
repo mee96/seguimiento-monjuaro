@@ -47,6 +47,7 @@ Since 30 December 2026 the app signs in with Google only (Product Owner decision
 | Allow manual linking | Off | A password session could otherwise add another Google account to her user |
 | Providers | Google only; Email off once her Google sign-in works | Every provider enabled gives the `oauth` method |
 | Site URL and redirect URLs | The exact `/acceso` address of the app, no wildcards | The one-time code is only sent there |
+| Google Auth Platform, user type | Personal, a web application client | Google itself refuses every account except the one that created the client ([Google's documentation](https://support.google.com/cloud/answer/15549945)). It cannot be changed later |
 | Google account | Two-step verification on | It takes the place of the codes |
 
 The user is created in the dashboard with her Google address ("Auto confirm"). The first Google sign-in links to it because the address is verified. The client secret goes only in the Supabase dashboard, never in this repository.
