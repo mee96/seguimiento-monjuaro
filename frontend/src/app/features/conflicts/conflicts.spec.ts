@@ -72,7 +72,7 @@ it('offers only the choices for each conflict in creation order and isolates inv
   const plan = { ...server.rows('planned_dose').get('p0'), prescription_id: 'second' };
   server.seed('planned_dose', { ...plan, id: 'existing' });
   await sync.enqueueInsert('planned_dose', { ...plan, id: 'copy' });
-  await sync.enqueueSave('diary_day', 'day', 1, { notes: 'Privado' });
+  await sync.enqueueSave('profile', 'profile', 1, { notes: 'Privado' });
   await sync.flush();
   const { root } = await render();
   const cards = [...root.querySelectorAll('article')];
@@ -349,4 +349,64 @@ it('keeps a duplicate visible when the matching server row disappears', async ()
   expect(root.textContent).toContain('Fecha local');
   expect(root.textContent).toContain('Ya no hay otro registro igual en el servidor.');
   expect(root.querySelector('article button')?.textContent.trim()).toBe(keep);
+});
+
+it('explains duplicate days, sections and symptoms using the diary labels', async () => {
+  const { server, sync } = await setup();
+  server.seed('diary_day', {
+    id: 'first',
+    local_date: '2027-10-31',
+    water_ml: 876,
+    appetite_change: 'more',
+  });
+  server.seed('diary_section', {
+    id: 'section',
+    day_id: 'first',
+    section: 'pain',
+    state: 'recorded',
+    section_notes: 'Reservado',
+  });
+  server.seed('diary_symptom', {
+    id: 'symptom',
+    day_id: 'first',
+    category: 'pain',
+    kind: 'headache',
+    intensity: 3,
+  });
+  await sync.enqueueInsert('diary_section', {
+    id: 'copy-section',
+    day_id: 'first',
+    section: 'pain',
+    state: 'no_symptoms',
+  });
+  await sync.enqueueInsert('diary_symptom', {
+    id: 'copy-symptom',
+    day_id: 'first',
+    category: 'pain',
+    kind: 'headache',
+    intensity: 1,
+  });
+  await sync.enqueueInsert('diary_day', {
+    id: 'copy-day',
+    local_date: '2027-10-31',
+    appetite_change: 'less',
+  });
+  await sync.flush();
+  const { root } = await render();
+  const cards = [...root.querySelectorAll('article')];
+  expect(cards).toHaveLength(3);
+  for (const card of cards) {
+    expect(card.textContent).toContain('31 de octubre de 2027');
+    expect(card.textContent).toContain(keep);
+    expect(card.textContent).not.toContain('Reservado');
+    expect(card.textContent).not.toContain('876');
+  }
+  expect(cards[0].textContent).toContain('Dolor');
+  expect(cards[0].textContent).toContain('Sin síntomas');
+  expect(cards[1].textContent).toContain('Cabeza');
+  expect(cards[1].textContent).toContain('Leve');
+  expect(cards[1].textContent).toContain('Intensa');
+  expect(cards[2].textContent).toContain('Cambio de apetito');
+  expect(cards[2].textContent).toContain('Menos');
+  expect(cards[2].textContent).toContain('Más');
 });

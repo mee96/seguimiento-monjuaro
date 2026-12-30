@@ -13,7 +13,7 @@ import { WeightStore } from '../body/weight-store';
 import { dateOf, kg } from '../body/weight';
 import { shortDay, TODAY } from '../diary/dates';
 import { sections } from '../diary/diary';
-import { ENTRIES } from '../diary/entries';
+import { DiaryStore } from '../diary/diary-store';
 import { TreatmentStore } from '../treatment/treatment-store';
 import { diaryWeek, measurementSummary, treatmentSummary, weightSummary } from './summaries';
 
@@ -37,8 +37,9 @@ export class Home {
   protected readonly schedule = computed(() =>
     treatmentSummary(this.today, this.treatment.plans, this.treatment.records()),
   );
-  protected readonly days = diaryWeek(this.today, inject(ENTRIES)());
-  protected readonly count = this.days[this.days.length - 1].count;
+  protected readonly diary = inject(DiaryStore);
+  protected readonly days = computed(() => diaryWeek(this.today, this.diary.entries()));
+  protected readonly count = computed(() => this.days().at(-1)!.count);
   protected readonly total = sections.length;
   protected readonly areas = zones.length;
   protected readonly measurements = inject(MeasurementStore);
@@ -47,6 +48,7 @@ export class Home {
   );
   protected readonly weight = computed(() => weightSummary(this.weights.firsts()));
   constructor() {
+    this.diary.start();
     this.weights.start();
     this.measurements.start();
   }

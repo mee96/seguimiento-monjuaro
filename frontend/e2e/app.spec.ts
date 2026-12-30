@@ -212,20 +212,30 @@ test('loading, first offline read and pending injection', async ({ page }) => {
   await page.goto('/');
   await login(page);
   await verify(page);
-  await expect(page.getByText('Cargando tus registros…')).toBeVisible();
+  await expect(
+    page.locator('app-treatment-status').getByText('Cargando tus registros…'),
+  ).toBeVisible();
   await check(page, 'Inicio');
   await widths(page);
   await page.evaluate(() => {
     document.documentElement.dataset['offline'] = 'yes';
     window.dispatchEvent(new Event('release-reads'));
   });
-  await expect(page.getByText('Sin conexión. Puede que falten registros.')).toBeVisible({
+  await expect(
+    page.locator('app-treatment-status').getByText('Sin conexión. Puede que falten registros.'),
+  ).toBeVisible({
     timeout: 25000,
   });
   await expect(page.getByText(/Todavía no hay|No hay próximas|Ninguna zona medida/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Registrar inyección' })).toHaveCount(0);
   await check(page, 'Inicio');
   await widths(page);
+  await navigate(page, 'Diario');
+  await expect(page.getByText('Hace falta conexión para abrir el diario.')).toBeVisible();
+  await expect(page.locator('app-section-tile,app-week-strip')).toHaveCount(0);
+  await check(page, 'Diario');
+  await widths(page);
+  await navigate(page, 'Inicio');
   await page.getByRole('link', { name: 'Registrar medidas' }).click();
   await expect(
     page.getByText('Hace falta conexión para comprobar las medidas de ese día.'),
@@ -519,4 +529,38 @@ test('a pending measurement reaches Cuerpo and Inicio and then syncs', async ({ 
   await history.click();
   await expect(page.getByText(/Pendiente de enviar/)).toHaveCount(0);
   await expect(page.getByText(/27,3 cm el/)).toBeVisible();
+});
+
+test('diary autosaves a section on this device and updates the week', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (
+        String(input).startsWith('https://example.invalid/rest/v1/diary_') &&
+        init?.method === 'POST'
+      )
+        throw new TypeError('Network error');
+      return original(input, init);
+    };
+  });
+  await page.goto('/');
+  await login(page);
+  await verify(page);
+  await navigate(page, 'Diario');
+  await page.getByRole('button', { name: /^Energía y descanso/ }).click();
+  await button(page, 'Media hora más').focus();
+  await button(page, 'Media hora más').press('Enter');
+  await expect(page.locator('app-section-editor [aria-live=polite]')).toHaveText(
+    'Guardado en este dispositivo.',
+  );
+  await expect(button(page, 'Media hora más')).toBeFocused();
+  await check(page, 'Diario');
+  await widths(page);
+  await button(page, 'Hecho').click();
+  await expect(page.locator('app-section-tile').first()).toContainText('Pendiente de enviar');
+  await check(page, 'Diario');
+  await widths(page);
+  await navigate(page, 'Inicio');
+  await expect(page.getByText('1 de 7 apartados registrados')).toBeVisible();
 });

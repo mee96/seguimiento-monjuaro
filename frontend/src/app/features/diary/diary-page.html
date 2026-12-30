@@ -1,58 +1,78 @@
 <app-screen-header heading="Diario" texture="checks">
-  <small class="lime">Datos de ejemplo</small>
-  <div class="switch" role="group" aria-label="Vista del diario">
-    <button [attr.aria-pressed]="!monthly()" (click)="monthly.set(false)">Hoy</button>
-    <button [attr.aria-pressed]="monthly()" (click)="showMonth()">Mes</button>
-  </div>
-  @if (!monthly()) {
-    <app-week-strip
-      [entries]="entries()"
-      [today]="today"
-      [end]="end()"
-      [selected]="selected()"
-      (pick)="select($event)"
-      (move)="move($event)"
-    />
+  @if (store.known()) {
+    <div class="switch" role="group" aria-label="Vista del diario">
+      <button [attr.aria-pressed]="!monthly()" (click)="monthly.set(false)">Hoy</button>
+      <button [attr.aria-pressed]="monthly()" (click)="showMonth()">Mes</button>
+    </div>
+    @if (!monthly()) {
+      <app-week-strip
+        [entries]="entries()"
+        [today]="today"
+        [end]="end()"
+        [selected]="selected()"
+        (pick)="select($event)"
+        (move)="move($event)"
+      />
+    }
   }
 </app-screen-header>
-@if (monthly()) {
-  <app-diary-month
-    [today]="today"
-    [selected]="selected()"
-    [entries]="entries()"
-    (pick)="select($event)"
-    (openDay)="openDay($event)"
-  />
+<app-leave-dialog /><app-discard-dialog />
+<app-read-status [store]="store" />
+@if (!store.known()) {
+  <p class="content">Hace falta conexión para abrir el diario.</p>
 } @else {
-  <div class="content">
-    <div class="summary" aria-live="polite">
-      <h2 tabindex="-1">{{ dateLabel(selected()) }}</h2>
-      <strong>{{ count() }} de 7 apartados</strong>
-    </div>
-    <div class="layout">
-      @if (active(); as section) {
-        <app-section-editor
-          [section]="section"
-          [entry]="day()[section.id] ?? {}"
-          (update)="update(section, $event)"
-          (done)="close()"
-        />
-      }
-      <div class="tiles">
-        @for (section of sections; track section.id) {
-          <app-section-tile
+  @if (monthly()) {
+    <app-diary-month
+      [today]="today"
+      [selected]="selected()"
+      [entries]="entries()"
+      (pick)="select($event)"
+      (openDay)="openDay($event)"
+    />
+  } @else {
+    <div class="content">
+      <div class="summary" aria-live="polite">
+        <h2 tabindex="-1">{{ dateLabel(selected()) }}</h2>
+        <strong>{{ count() }} de 7 apartados</strong>
+      </div>
+      <div class="layout">
+        @if (active(); as section) {
+          <app-section-editor
             [section]="section"
-            [entry]="day()[section.id] ?? {}"
-            [expanded]="active() === section"
-            (tileClick)="toggle(section, $event)"
+            [entry]="draft()"
+            [message]="message()"
+            [failed]="failed()"
+            [protectedData]="protectedData()"
+            [blocked]="!store.canEdit(selected(), section)"
+            (retry)="flush(true)"
+            (update)="update($event)"
+            (done)="close()"
           />
         }
+        <div class="tiles">
+          @for (section of sections; track section.id) {
+            <div class="tile">
+              <app-section-tile
+                [blocked]="!store.canEdit(selected(), section)"
+                [section]="section"
+                [entry]="day()[section.id] ?? {}"
+                [expanded]="active() === section"
+                (tileClick)="toggle(section, $event)"
+              />
+              @if (store.worst(selected(), section); as row) {
+                @if (store.status(row) === 'failed' || store.status(row) === 'conflict') {
+                  <app-save-status [store]="store" [row]="row" [table]="row.table" />
+                }
+              }
+            </div>
+          }
+        </div>
+      </div>
+      <div class="legend" aria-label="Estados" role="group">
+        <app-record-status status="empty" /><app-record-status status="usual" /><app-record-status
+          status="none"
+        /><app-record-status status="recorded" />
       </div>
     </div>
-    <div class="legend" aria-label="Estados" role="group">
-      <app-record-status status="empty" /><app-record-status status="usual" /><app-record-status
-        status="none"
-      /><app-record-status status="recorded" />
-    </div>
-  </div>
+  }
 }

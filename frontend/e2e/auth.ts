@@ -68,6 +68,33 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           notes: null,
         },
       ],
+      diary_day: [
+        {
+          id: '00000000-0000-4000-8000-000000000008',
+          local_date: '2020-01-02',
+          version: 1,
+          mood: 4,
+        },
+      ],
+      diary_section: [
+        {
+          id: '00000000-0000-4000-8000-000000000009',
+          day_id: '00000000-0000-4000-8000-000000000008',
+          section: 'pain',
+          state: 'recorded',
+          version: 1,
+        },
+      ],
+      diary_symptom: [
+        {
+          id: '00000000-0000-4000-8000-000000000010',
+          day_id: '00000000-0000-4000-8000-000000000008',
+          category: 'pain',
+          kind: 'joint',
+          intensity: '1',
+          version: 1,
+        },
+      ],
       administration: [],
       device: [
         {
@@ -169,13 +196,14 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           }
         }
         const table = url.pathname.match(
-          /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading|measurement_zone|measurement_value)$/,
+          /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading|measurement_zone|measurement_value|diary_day|diary_section|diary_symptom)$/,
         )?.[1];
         if (signedIn && table && request.method() === 'GET')
           return route.fulfill({ json: tables[table] });
         if (
           signedIn &&
-          (table === 'administration' ||
+          (table?.startsWith('diary_') ||
+            table === 'administration' ||
             table === 'body_reading' ||
             table === 'device' ||
             table === 'measurement_zone' ||

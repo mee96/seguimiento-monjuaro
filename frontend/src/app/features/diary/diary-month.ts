@@ -73,6 +73,7 @@ export class DiaryMonth {
         const entry = data[section.id] ?? {};
         return {
           ...section,
+          pending: !!entry.pending,
           state: status(section, entry),
           description: summary(section, entry),
         } as const;

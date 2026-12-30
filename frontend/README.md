@@ -1,7 +1,20 @@
 # frontend/
 
-Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. Example entries and incomplete symptoms stay in memory across navigation and reset on reload. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct measurements for one or more zones on a local calendar day. The app shell provides bottom navigation
-on phones and tablets and a side rail from 1024 px. Only the diary uses examples.
+Angular 22 standalone app. The lazy route `/diario` shows seven editable sections with a rolling week (Hoy) and a monthly view (Mes) in `src/app/features/diary/`. Mes shows section counts, actual injection times and a summary that opens the selected day in Hoy. The lazy screens in `src/app/features/body/` show grouped weigh-ins, scale estimates and the calculated baseline at `/cuerpo`. Add or edit weigh-ins at `/registrar/peso`. The same body screen shows nine tape measurement zones with independent histories and calculated baselines. At `/registrar/medidas` you can enter or correct measurements for one or more zones on a local calendar day. The app shell provides bottom navigation
+on phones and tablets and a side rail from 1024 px.
+
+- Diario reads `diary_day`, `diary_section` and `diary_symptom` independently
+  of the other screens. It retries the three reads once if a child has no day.
+  The editor, week, month and Inicio counts require a complete session read.
+  Calendar dates stay local. Once loaded, the diary also works offline.
+- Each section stores changes in the outbox after two idle seconds, on leaving
+  the editor or when the app goes into the background. Hecho closes the editor.
+  Changes for a day run in order. Only changed fields and rows are queued.
+  Removing a section leaves its day and other sections intact.
+- Incomplete symptoms stay in memory. Leaving asks for confirmation. A failed
+  device write keeps the draft for retry. The section shows its worst sync
+  status. Rejected changes and conflicts block editing until resolved.
+  Elegir versión compares diary days, sections and symptoms, including duplicates.
 
 - Medidas loads `measurement_zone` and `measurement_value` independently of weight
   and treatment. The form, monthly count, latest values and baselines require
@@ -61,7 +74,7 @@ on phones and tablets and a side rail from 1024 px. Only the diary uses examples
   `/estilos` are public. The session guard protects `/`, `/diario`, `/registrar`,
   `/registrar/inyeccion`, `/registrar/peso`, `/registrar/medidas`, `/cuerpo` and `/tratamiento` including
   its child screens. Unknown paths resolve through the guarded home route.
-- The lazy home screen in `src/app/features/home/` summarises connected treatment, weight and measurement data alongside example diary cards. Only its header moves, respecting reduced motion.
+- The lazy home screen in `src/app/features/home/` summarises connected treatment, weight, measurement and diary data. Only its header moves, respecting reduced motion.
 - Inicio offers local sign-out and links back to setup when one verified code
   remains. The app refreshes the session on return to the foreground and leaves
   protected screens when the session is no longer ready.

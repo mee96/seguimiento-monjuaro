@@ -30,6 +30,11 @@ import {
   styleUrl: './section-editor.scss',
 })
 export class SectionEditor {
+  readonly blocked = input(false);
+  readonly message = input('');
+  readonly protectedData = input(false);
+  readonly failed = input(false);
+  readonly retry = output<void>();
   readonly section = input.required<Section>();
   readonly entry = input.required<Entry>();
   readonly update = output<Entry>();

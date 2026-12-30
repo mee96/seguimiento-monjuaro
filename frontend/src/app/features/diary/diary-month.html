@@ -38,7 +38,11 @@
       @for (row of details().rows; track row.id) {
         <div class="row">
           <h3><app-icon [name]="row.icon" />{{ row.name }}</h3>
-          <app-record-status [status]="row.state" [summary]="row.description" />
+          <app-record-status
+            [pending]="row.pending"
+            [status]="row.state"
+            [summary]="row.description"
+          />
         </div>
       }
       <button (click)="openDay.emit(day)">

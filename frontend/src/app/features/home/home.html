@@ -74,14 +74,17 @@
     }
   </div>
   <section class="card">
-    <small>Datos de ejemplo</small>
     <h2>Diario de hoy</h2>
-    <div class="progress">
-      <span aria-hidden="true" [style.--fill]="(count / total) * 100 + '%'"
-        >{{ count || '–' }}/{{ total }}</span
-      >
-      <p>{{ count ? count + ' de ' + total + ' apartados registrados' : 'Sin registrar' }}</p>
-    </div>
+    <app-read-status [store]="diary" />
+    @if (diary.known()) {
+      @let count = this.count();
+      <div class="progress">
+        <span aria-hidden="true" [style.--fill]="(count / total) * 100 + '%'"
+          >{{ count || '–' }}/{{ total }}</span
+        >
+        <p>{{ count ? count + ' de ' + total + ' apartados registrados' : 'Sin registrar' }}</p>
+      </div>
+    }
     <a routerLink="/diario">Abrir el diario</a>
   </section>
   <section class="card">
@@ -163,22 +166,24 @@
     <a routerLink="/cuerpo">Ver todas en Cuerpo</a>
   </section>
   <section class="card full">
-    <small>Datos de ejemplo</small>
     <h2>Diario, últimos 7 días</h2>
-    <div class="week">
-      @for (d of days; track d.day) {
-        <div>
-          <span class="sr"
-            >{{ fullDate(d.day) }}:
-            {{ d.count ? d.count + ' de ' + total + ' apartados' : 'Sin registrar' }}</span
-          >
-          <div aria-hidden="true">
-            {{ shortDay(d.day) }}<b>{{ d.count || '–' }}</b>
+    <app-read-status [store]="diary" />
+    @if (diary.known()) {
+      <div class="week">
+        @for (d of days(); track d.day) {
+          <div>
+            <span class="sr"
+              >{{ fullDate(d.day) }}:
+              {{ d.count ? d.count + ' de ' + total + ' apartados' : 'Sin registrar' }}</span
+            >
+            <div aria-hidden="true">
+              {{ shortDay(d.day) }}<b>{{ d.count || '–' }}</b>
+            </div>
           </div>
-        </div>
-      }
-    </div>
-    <p>Apartados registrados cada día, de {{ total }}.</p>
+        }
+      </div>
+      <p>Apartados registrados cada día, de {{ total }}.</p>
+    }
   </section>
   <app-sign-out class="full">Cerrar sesión</app-sign-out>
 </div>

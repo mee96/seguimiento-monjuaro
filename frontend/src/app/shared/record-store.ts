@@ -6,6 +6,7 @@ import { ReadProblem, RecordView, LoadResult } from '../core/sync/records';
 import { SyncService } from '../core/sync/sync.service';
 import { QueueTabs } from './queue-tabs';
 import { JsonObject, SyncTable, VersionStep, RowRef } from '../core/sync/sync-types';
+export class InconsistentRead extends Error {}
 export class Blocked extends Error {
   constructor(readonly status: 'failed' | 'conflict') {
     super(status);
@@ -72,9 +73,14 @@ export abstract class RecordStore<Row extends object, Data extends object> {
     private readonly requiresRead = true,
   ) {
     this.snapshot = signal(this.empty());
-    this.sync.confirmed$.pipe(takeUntilDestroyed()).subscribe(({ table, rowId, ownStep }) => {
-      if (ownStep && this.tables.includes(table)) this.steps.push({ table, rowId, step: ownStep });
-    });
+    this.sync.confirmed$
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ table, rowId, ownStep, parent }) => {
+        if (parent && this.tables.includes('diary_day'))
+          this.steps.push({ table: 'diary_day', rowId: parent.id, step: parent.ownStep });
+        if (ownStep && this.tables.includes(table))
+          this.steps.push({ table, rowId, step: ownStep });
+      });
     this.reader.sessionEnded$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.epoch++;
       this.steps.length = 0;
@@ -116,6 +122,7 @@ export abstract class RecordStore<Row extends object, Data extends object> {
   private async drain(epoch: number) {
     // Let SyncService open the signed-in user's outbox before the first read.
     await Promise.resolve();
+    let retry = true;
     while (this.waiting && !this.writing && epoch === this.epoch) {
       this.waiting = false;
       const revision = this.revision;
@@ -137,7 +144,14 @@ export abstract class RecordStore<Row extends object, Data extends object> {
           problem,
           ...this.decode(results),
         });
-      } catch {
+        retry = true;
+      } catch (error) {
+        if (error instanceof InconsistentRead && retry) {
+          retry = false;
+          this.waiting = true;
+          continue;
+        }
+        retry = true;
         if (epoch === this.epoch && revision === this.revision)
           this.snapshot.update((s) => ({
             ...s,
@@ -154,6 +168,14 @@ export abstract class RecordStore<Row extends object, Data extends object> {
       const value = read(row);
       this.metadata.set(value, { version, status, deleting, confirmedAtRead: this.steps.length });
       return value;
+    });
+  }
+  protected trackLocal(row: Row, version: number, deleting: boolean) {
+    this.metadata.set(row, {
+      version,
+      status: 'on-device',
+      deleting,
+      confirmedAtRead: this.steps.length,
     });
   }
   status(row: Row) {
