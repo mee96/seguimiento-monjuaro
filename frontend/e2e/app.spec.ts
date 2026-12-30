@@ -50,6 +50,30 @@ test.describe('wrong code', () => {
 function navigate(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
 }
+test('the published policy blocks other sites and allows the QR image', async ({ context }) => {
+  // A page without the shared fixture, which fails on the console error expected here.
+  const page = await context.newPage();
+  const policy = (await page.goto('/'))?.headers()['content-security-policy'];
+  expect(policy).toContain("script-src 'self';");
+  expect(policy).toContain("connect-src 'self' https://example.invalid;");
+  await expect(heading(page, 'Entrar')).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const blocked = new Promise<string>((resolve) =>
+      document.addEventListener(
+        'securitypolicyviolation',
+        (event) => resolve(event.effectiveDirective),
+        { once: true },
+      ),
+    );
+    await fetch('https://other.invalid/').catch(() => undefined);
+    const image = new Image();
+    image.src =
+      'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"/>';
+    await image.decode();
+    return { blocked: await blocked, width: image.width };
+  });
+  expect(result).toEqual({ blocked: 'connect-src', width: 5 });
+});
 test('sign out protects history and direct links', async ({ page }) => {
   await page.goto('/');
   await login(page);

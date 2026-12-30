@@ -134,6 +134,28 @@ Blank values count as missing. Only when `GITHUB_ACTIONS=true` and **both** valu
 are missing does the script announce and use placeholders (`https://example.invalid`
 and `ci-placeholder`) for the build check. Setting `CI=true` alone does not enable them.
 
+## Publishing on Cloudflare Pages
+
+`npm run build` ends with `scripts/set-headers.mjs`, which writes `_headers` into the
+build. Its content security policy only allows requests to this site and to the origin
+of `SUPABASE_URL`, and blocks inline scripts and framing. It also asks search engines
+not to index the site. The script stops the build if `index.html` contains inline
+scripts, so critical CSS inlining is off in `angular.json`. Styles need
+`'unsafe-inline'` because Angular adds component styles at runtime and static hosting
+cannot issue a nonce per response.
+
+| Setting | Value |
+| :--- | :--- |
+| Production branch | `develop` during the test period |
+| Root directory | `frontend` |
+| Build command | `npm run build` |
+| Build output directory | `dist/seguimiento/browser` |
+| Variables | `SUPABASE_URL` and `SUPABASE_ANON_KEY`, public values only |
+| Preview branches | None: every branch would otherwise be published |
+
+The project name becomes the public address, so it should not mention the treatment.
+Unknown paths fall back to `index.html` because the build has no `404.html`.
+
 ## Browser and accessibility tests
 
 From `frontend/` with Node 22, run:
@@ -145,7 +167,8 @@ npm run e2e
 ```
 
 The runner builds for production with fictional public values, without loading
-`.env`, and serves the build at `http://localhost:4173`. As with a regular build,
+`.env`, and serves the build at `http://localhost:4173` with the published headers,
+except HSTS. As with a regular build,
 the generated Angular environment is replaced. Run your usual build again before
 using the output for anything else.
 
