@@ -150,7 +150,10 @@ it('uses the version at opening, sends only notes and shows a conflict without o
   expect(server.rows('administration').get(id)?.['notes']).toBe('Otro');
   expect(store.status(store.records()[0])).toBe('conflict');
   expect(store.editable(store.records()[0])).toBe(false);
-  expect(render(TreatmentPage).root.textContent).toContain('Hay dos versiones de este registro.');
+  expect(
+    render(TreatmentPage).root.querySelector('app-save-status a[href="/sincronizacion/conflictos"]')
+      ?.textContent,
+  ).toContain('Dos versiones, elige una');
 });
 it('goes back without writing an unchanged injection, including its seconds', async () => {
   const { server, info, navigate, sync } = setup();
@@ -320,4 +323,101 @@ it('resumes a date batch at the failed insert without duplicating dates', async 
   expect(spy).toHaveBeenCalledTimes(4);
   expect(spy.mock.calls[1]).toEqual(spy.mock.calls[2]);
   expect(server.rows('planned_dose').size).toBe(12);
+});
+
+it.each(['own', 'external', 'failed', 'conflict'])(
+  'protects the open administration draft after a previous edit: %s',
+  async (mode) => {
+    const { server, sync, info, navigate } = setup();
+    const store = await loaded();
+    const id = (info.edit = store.records()[0].id);
+    await sync.pause('locked');
+    await sync.enqueueSave('administration', id, 1, { notes: 'Primera' });
+    if (mode === 'own') await sync.enqueueSave('administration', id, 1, { notes: 'Segunda' });
+    await store.reload();
+    const f = render(Injection);
+    f.fill('#notes', 'Borrador');
+    if (mode === 'failed') server.failNext('save', { code: '23514' });
+    if (mode === 'conflict') server.touch('administration', id, { notes: 'Externa' });
+    await sync.resume('locked');
+    await sync.flush();
+    if (mode === 'external') server.touch('administration', id, { notes: 'Externa' });
+    await store.reload();
+    f.fixture.detectChanges();
+    const save = vi.spyOn(sync, 'enqueueSave');
+    f.submit();
+    await settle();
+    await sync.flush();
+    await settle();
+    f.fixture.detectChanges();
+    if (mode === 'own' || mode === 'external') {
+      expect(save.mock.calls[0].slice(0, 4)).toEqual([
+        'administration',
+        id,
+        mode === 'own' ? 3 : 2,
+        { notes: 'Borrador' },
+      ]);
+      expect(server.rows('administration').get(id)?.['notes']).toBe(
+        mode === 'own' ? 'Borrador' : 'Externa',
+      );
+      expect(await sync.conflicts()).toHaveLength(mode === 'own' ? 0 : 1);
+      return;
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(f.root.querySelector<HTMLTextAreaElement>('#notes')?.value).toBe('Borrador');
+    expect(f.root.textContent).not.toContain('No se ha podido guardar');
+    expect(f.root.textContent).toContain(
+      mode === 'failed'
+        ? 'El servidor no ha aceptado un cambio anterior de este registro. Vuelve a intentarlo desde Tratamiento antes de guardar este.'
+        : 'Este registro tiene dos versiones. Elige una antes de guardar este cambio.',
+    );
+    if (mode === 'conflict')
+      expect(f.root.querySelector('a[href="/sincronizacion/conflictos"]')).toBeTruthy();
+    expect(f.root.querySelector<HTMLButtonElement>('[type=submit]')?.disabled).toBe(true);
+    const dialog = f.root.querySelector('dialog')!;
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    const answer = (
+      f.fixture.componentInstance as { canLeave(): Promise<boolean> | boolean }
+    ).canLeave();
+    expect(dialog.open).toBe(true);
+    dialog.querySelector('button')!.click();
+    expect(await answer).toBe(false);
+  },
+);
+it('advances the closing prescription and each cancelled date only through own confirmations', async () => {
+  const { server, sync, info } = setup();
+  const store = await loaded();
+  const plan = store.plans.at(-1)!;
+  info.mode = 'replace';
+  info.id = 'sample';
+  await sync.pause('locked');
+  await sync.enqueueSave('prescription', 'sample', 1, { notes: 'Cambio' });
+  await sync.enqueueSave('planned_dose', plan.id, 1, { notes: 'Cambio' });
+  await store.reload();
+  const f = render(PrescriptionForm);
+  f.fill('input', fields.medication);
+  f.fill('[inputmode=decimal]', '1');
+  f.fill('[inputmode=numeric]', '7');
+  f.fill('[type=date]', today);
+  f.root.querySelector<HTMLInputElement>('[type=radio]')!.click();
+  await sync.resume('locked');
+  await sync.flush();
+  const other = store.plans.at(-2)!;
+  server.touch('planned_dose', other.id, { notes: 'Externa' });
+  await store.reload();
+  const save = vi.spyOn(sync, 'enqueueSave');
+  f.submit();
+  await settle();
+  await sync.flush();
+  expect(save).toHaveBeenCalledWith('prescription', 'sample', 2, { ends_on: shift(today, -1) });
+  expect(save).toHaveBeenCalledWith('planned_dose', plan.id, 2, { status: 'cancelled' });
+  expect(save).toHaveBeenCalledWith('planned_dose', other.id, 1, { status: 'cancelled' });
+  expect((await sync.conflicts()).map((c) => c.rowId)).toEqual([other.id]);
+  expect(server.rows('planned_dose').get(other.id)?.['status']).toBe('planned');
 });

@@ -1,7 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
 import { LoadResult } from '../../core/sync/records';
 import { RecordStore, Step } from '../../shared/record-store';
-import { JsonObject } from '../../core/sync/sync-types';
+import { JsonObject, RowRef } from '../../core/sync/sync-types';
 import { NOW, ZONE } from '../../shared/clock';
 import { local, shift } from './dates';
 import {
@@ -62,17 +62,18 @@ export class TreatmentStore extends RecordStore<Row, ReturnType<typeof empty>> {
   forDay(day: string) {
     return this.prescriptions().find((rx) => contains(rx, day));
   }
-  replacement(previous: Prescription, start: string) {
+  replacement(previous: Prescription, start: string, opening = this.plans) {
     if (previous.endsOn && previous.endsOn < start)
       return { end: previous.endsOn, unchanged: true, plans: [] };
-    const plans = openDates(this.plans, this.records()).filter(
+    const plans = openDates(opening, this.records()).filter(
       (p) => p.prescriptionId === previous.id && p.plannedOn >= start,
     );
     return { end: shift(start, -1), unchanged: false, plans };
   }
   private update(table: Table, row: Row, changes: JsonObject): Step {
-    const version = this.metadata.get(row)?.version;
-    return () => {
+    return async () => {
+      await this.checkRows([{ table, id: row.id }]);
+      const version = this.base(table, row);
       const current = (
         table === 'prescription'
           ? this.prescriptions()
@@ -84,23 +85,31 @@ export class TreatmentStore extends RecordStore<Row, ReturnType<typeof empty>> {
       return this.sync.enqueueSave(table, row.id, version, changes);
     };
   }
-  preparePrescription(fields: PrescriptionFields, change: Change, decision?: Decision) {
+  preparePrescription(
+    fields: PrescriptionFields,
+    change: Change,
+    decision?: Decision,
+    opening = this.plans,
+  ) {
     const errors: Partial<PrescriptionFields & { decision: string }> = validatePrescription(
       fields,
       this.prescriptions(),
       change,
     );
     const steps: Step[] = [];
+    const targets: RowRef[] = [];
     let closing: string | undefined;
     if (change.mode === 'replace' && !errors.startsOn) {
-      const { end, plans, unchanged } = this.replacement(change.previous, fields.startsOn);
+      const { end, plans, unchanged } = this.replacement(change.previous, fields.startsOn, opening);
       if (plans.length && !decision) errors.decision = 'Elige qué hacer con las fechas previstas.';
       if (decision === 'cancel') {
-        if (plans.some((p) => !this.editable(p)))
-          errors.decision = 'No se pueden cancelar fechas con cambios rechazados o en conflicto.';
-        for (const plan of plans) steps.push(this.toggleStep(plan));
+        for (const plan of plans) {
+          targets.push({ table: 'planned_dose', id: plan.id });
+          steps.push(this.toggleStep(plan));
+        }
       }
       if (!unchanged) {
+        targets.push({ table: 'prescription', id: change.previous.id });
         const close = this.update('prescription', change.previous, { ends_on: end });
         steps.push(async () => {
           closing = await close();
@@ -127,7 +136,7 @@ export class TreatmentStore extends RecordStore<Row, ReturnType<typeof empty>> {
           closing ? { dependsOn: [closing] } : undefined,
         ),
       );
-    return { errors, save: steps.length ? this.batch(steps) : undefined };
+    return { errors, save: steps.length ? this.batch(steps, targets) : undefined };
   }
   addDates(rx: Prescription, days: string[], source: PlannedDose['source']) {
     if (
@@ -151,6 +160,7 @@ export class TreatmentStore extends RecordStore<Row, ReturnType<typeof empty>> {
         });
         return () => this.sync.enqueueInsert('planned_dose', row);
       }),
+      [{ table: 'prescription', id: rx.id }],
     );
   }
   private toggleStep(plan: PlannedDose) {

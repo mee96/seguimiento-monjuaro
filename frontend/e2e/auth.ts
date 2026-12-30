@@ -37,9 +37,10 @@ function session(verified: boolean) {
   };
 }
 
-export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
+export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'code' | null }>({
   rejection: null,
-  page: async ({ page, context, baseURL, rejection }, use) => {
+  conflict: false,
+  page: async ({ page, context, baseURL, rejection, conflict }, use) => {
     const errors: string[] = [];
     const rejected = new Set<string>();
     const tables: Record<string, object[]> = {
@@ -129,6 +130,21 @@ export const test = base.extend<{ rejection: 'password' | 'code' | null }>({
         return route.fulfill({ status: 400, json: { error_code: errorCode, msg: errorCode } });
       }
       if (url.origin === 'https://example.invalid') {
+        if (
+          signedIn &&
+          conflict &&
+          request.method() === 'POST' &&
+          url.pathname === '/rest/v1/rpc/save_change'
+        ) {
+          const { table_name, id } = request.postDataJSON();
+          const rows = tables[table_name];
+          const index = rows.findIndex((row) => 'id' in row && row.id === id);
+          if (index >= 0) {
+            const row = { ...rows[index], version: 2, notes: 'Otra nota' };
+            rows[index] = row;
+            return route.fulfill({ json: { status: 'conflict', row, parent: null } });
+          }
+        }
         const table = url.pathname.match(
           /^\/rest\/v1\/(prescription|planned_dose|administration|device|body_reading)$/,
         )?.[1];

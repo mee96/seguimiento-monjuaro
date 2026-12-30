@@ -1,6 +1,8 @@
 <app-screen-header heading="Cuerpo" texture="gradient" />
 <div class="content">
-  @let base = store.firsts()[0]; @let latest = store.firsts().at(-1);
+  <app-discard-dialog class="full" />
+  @let base = store.firsts()[0];
+  @let latest = store.firsts().at(-1);
   @if (info === 'saved') {
     <p role="status">Guardado en este dispositivo.</p>
   }
@@ -130,11 +132,13 @@
               </div>
             }
             <app-save-status [store]="store" table="body_reading" [row]="r" />
-            @if (store.rejectedDevice(r); as device) {
-              <div>
-                <strong>{{ device.name }}</strong>
-                <app-save-status [store]="store" table="device" [row]="device" />
-              </div>
+            @if (store.device(r.deviceId); as device) {
+              @if (store.status(device) === 'failed' || store.status(device) === 'conflict') {
+                <div>
+                  <strong>{{ device.name }}</strong>
+                  <app-save-status [store]="store" table="device" [row]="device" />
+                </div>
+              }
             }
             @if (store.editable(r)) {
               <button

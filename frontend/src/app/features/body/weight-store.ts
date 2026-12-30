@@ -32,20 +32,17 @@ export class WeightStore extends RecordStore<Reading | Device, ReturnType<typeof
   }
   readonly rows = computed(() => this.snapshot().rows);
   readonly firsts = computed(() => (this.known() ? this.rows().filter(first) : []));
-  private device(id: string | null) {
+  device(id: string | null) {
     return this.snapshot().devices.find((d) => d.id === id);
   }
   scale(r: Reading) {
     return r.deviceId ? (this.device(r.deviceId)?.name ?? 'Báscula') : scales.none;
   }
-  rejectedDevice(row: Reading) {
-    const device = this.device(row.deviceId);
-    return device && this.status(device) === 'failed' ? device : undefined;
-  }
   override editable(row: Reading | Device) {
     if (!super.editable(row)) return false;
     if (!('deviceId' in row) || !row.deviceId) return true;
-    return !!this.device(row.deviceId)?.gym && !this.rejectedDevice(row);
+    const device = this.device(row.deviceId);
+    return !!device?.gym && super.editable(device);
   }
   override async retry(table: SyncTable, id: string) {
     const row = this.rows().find((r) => r.id === id);
@@ -79,7 +76,7 @@ export class WeightStore extends RecordStore<Reading | Device, ReturnType<typeof
       Object.entries(row).filter(([key, value]) => before?.[key] !== value),
     );
     if (!Object.keys(changes).length) return;
-    const version = original && this.metadata.get(original)?.version;
+
     steps.push(async () => {
       if (deviceId && !dependency) {
         const device = this.device(deviceId);
@@ -90,10 +87,15 @@ export class WeightStore extends RecordStore<Reading | Device, ReturnType<typeof
       }
       const options = dependency ? { dependsOn: [dependency] } : undefined;
       if (!original) return this.sync.enqueueInsert('body_reading', row, options);
+      await this.checkRows([
+        { table: 'body_reading', id: original.id },
+        ...(original.deviceId ? [{ table: 'device' as const, id: original.deviceId }] : []),
+      ]);
+      const version = this.base('body_reading', original);
       const current = this.rows().find((r) => r.id === original.id);
       if (!version || !current || !this.editable(current)) throw new Error();
       return this.sync.enqueueSave('body_reading', original.id, version, changes, options);
     });
-    return this.batch(steps);
+    return this.batch(steps, original ? [{ table: 'body_reading', id: original.id }] : []);
   }
 }

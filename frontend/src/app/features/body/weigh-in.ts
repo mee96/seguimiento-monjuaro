@@ -12,9 +12,10 @@ import { Router } from '@angular/router';
 import { SessionService } from '../../core/auth/session.service';
 import { ScreenHeader } from '../../shared/screen-header';
 import { Moment } from '../../shared/moment';
+import { BlockedNotice } from '../../shared/blocked-notice';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { validateMoment } from '../../shared/dates';
-import { Save } from '../../shared/record-store';
+import { Blocked, Save } from '../../shared/record-store';
 import { ReadStatus } from '../../shared/sync-status';
 import { WeightStore } from './weight-store';
 import {
@@ -35,7 +36,7 @@ import {
 
 @Component({
   selector: 'app-weigh-in',
-  imports: [ReadStatus, ScreenHeader, Moment, LeaveDialog],
+  imports: [BlockedNotice, ReadStatus, ScreenHeader, Moment, LeaveDialog],
   templateUrl: './weigh-in.html',
   styleUrls: ['../../shared/form.scss', './weigh-in.scss'],
 })
@@ -53,14 +54,11 @@ export class WeighIn {
   constructor() {
     this.store.start();
   }
-  protected readonly unavailable = computed(
-    () =>
-      !!this.info?.edit &&
-      (!this.original ||
-        !this.store.rows().some((r) => r.id === this.original?.id && this.store.editable(r))),
-  );
+  protected readonly unavailable =
+    !!this.info?.edit && (!this.original || !this.store.editable(this.original));
   protected readonly saving = signal(false);
   protected readonly failed = signal(false);
+  protected readonly blocked = signal<Blocked['status'] | null>(null);
   private pending?: Save;
   protected readonly needsConnection = computed(() => {
     if (this.store.known()) return false;
@@ -121,7 +119,7 @@ export class WeighIn {
     );
   }
   protected async submit() {
-    if (this.submitted || this.saving() || this.unavailable()) return;
+    if (this.saving() || this.submitted || this.blocked() || this.unavailable) return;
     const { errors, reading } = this.check();
     this.errors.set(errors);
     if (!reading) {
@@ -135,8 +133,11 @@ export class WeighIn {
     try {
       this.pending ??= this.store.prepare(reading, this.original);
       await this.pending?.();
-    } catch {
-      this.failed.set(true);
+    } catch (error) {
+      if (error instanceof Blocked) {
+        this.failed.set(false);
+        this.blocked.set(error.status);
+      } else this.failed.set(true);
       this.saving.set(false);
       return;
     }

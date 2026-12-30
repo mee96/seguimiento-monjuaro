@@ -12,8 +12,16 @@ on phones and tablets and a side rail from 1024 px. Diary and measurements still
   the scale before the reading. Separate scales created offline keep their
   identities. Editing sends only changed columns and keeps the original instant
   when its displayed date and time are unchanged.
-- A second edit during transmission of the first can conflict with your own
-  change. Use invented data until version selection is available.
+- Open forms keep the version they started from. Only consecutive confirmations
+  proved to belong to this device advance it. This applies to every row in
+  a replacement, including the planned dates selected for cancellation.
+- Inicio and conflicting rows link to `/sincronizacion/conflictos`. The protected
+  screen compares the local patch over the server snapshot with that snapshot.
+  Choosing the local change queues it for sending. Discarding a local change
+  requires confirmation and uses the revision shown. Rejected changes can
+  also be discarded from their row unless other changes depend on them.
+  Tabs notify each other without transferring record values. Diary and
+  measurement conflicts have no actions here.
 
 - The lazy screens in `src/app/features/treatment/` provide the Registrar menu,
   injection form, Tratamiento calendar and history. At `/tratamiento/pauta` you
@@ -32,8 +40,7 @@ on phones and tablets and a side rail from 1024 px. Diary and measurements still
   keep the form open and retry to resume at the first unfinished operation.
   Replacing a prescription queues any selected cancellations, shortens the
   previous range if needed and makes the insert depend on that change.
-- Use invented data only until conflict resolution and sign-out with pending
-  changes are implemented.
+- Use invented data only until sign-out with pending changes is implemented.
 - `src/app/shared/month-grid.ts` renders selectable days with caller-provided
   labels and marks. It switches to a list when space is limited.
 
@@ -122,6 +129,11 @@ mocked Auth, treatment and weight responses. They also check a pending weigh-in 
 sign-in steps and each main screen. Only Chromium tests offline startup with
 the service worker.
 
-These checks do not cover a live backend, server synchronization or conflict resolution, factor
+The mock also covers opening two conflicts from Inicio and confirming the
+server versions, including accessibility and layout with a dialog open.
+Component tests use the real sync service and FakeServer to check a remote
+edit while the dialog is open, a missing duplicate and an offline recheck.
+The local change remains available for review in each case.
+These checks do not cover a live backend, factor
 enrolment, visual comparisons or Firefox. Automated checks cannot establish
 full accessibility. WebKit does not replace testing Safari on a real iPhone.

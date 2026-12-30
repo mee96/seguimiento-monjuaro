@@ -12,6 +12,12 @@ export const destinations = [
 
 export const routes: Routes = [
   {
+    path: 'sincronizacion/conflictos',
+    title: 'Elegir versión',
+    canActivate: [requireReady],
+    loadComponent: () => import('./features/conflicts/conflicts').then((m) => m.Conflicts),
+  },
+  {
     path: 'registrar/medidas',
     title: 'Medidas',
     canActivate: [requireReady],

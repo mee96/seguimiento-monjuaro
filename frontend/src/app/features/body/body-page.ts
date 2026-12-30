@@ -4,7 +4,7 @@ import { ScreenHeader } from '../../shared/screen-header';
 import { local, label } from '../../shared/dates';
 import { MeasurementStore } from './measurement-store';
 import { summaries, cm, change } from './measurements';
-import { ReadStatus, SaveStatus } from '../../shared/sync-status';
+import { ReadStatus, SaveStatus, Discard, DiscardDialog } from '../../shared/sync-status';
 import { WeightStore } from './weight-store';
 import {
   weightDifference,
@@ -19,7 +19,8 @@ import {
 
 @Component({
   selector: 'app-body',
-  imports: [ScreenHeader, RouterLink, ReadStatus, SaveStatus],
+  providers: [Discard],
+  imports: [DiscardDialog, ScreenHeader, RouterLink, ReadStatus, SaveStatus],
   templateUrl: './body-page.html',
   styleUrl: './body-page.scss',
 })

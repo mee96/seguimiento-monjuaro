@@ -1,5 +1,6 @@
 <app-screen-header heading="Fechas previstas" texture="checks" />
 <div class="content">
+  <app-discard-dialog class="full" />
   <p class="full">
     Son recordatorios de tu pauta. Una fecha prevista nunca cuenta como inyección puesta.
   </p>
@@ -12,18 +13,22 @@
         Guardado en este dispositivo.
       }
     </div>
-    @if (failed()) {
+    @if (blocked(); as reason) {
+      <app-blocked-notice [reason]="reason" />
+    } @else if (failed()) {
       <p role="alert">
         No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
       </p>
-      <button type="button" [disabled]="saving()" (click)="persist()">Guardar</button>
+      <button type="button" [disabled]="saving() || !!blocked()" (click)="persist()">
+        Guardar
+      </button>
     }
     @for (form of forms; track form.id) {
       @let id = form.id;
       @let f = fields[id];
       @let e = errors[id];
       <form
-        [inert]="saving() || failed()"
+        [inert]="saving() || failed() || !!blocked()"
         class="card"
         [id]="id"
         novalidate
@@ -83,7 +88,7 @@
             <p role="alert">{{ e.last }}</p>
           }
         }
-        <button type="submit" [disabled]="saving() || failed()">
+        <button type="submit" [disabled]="saving() || failed() || !!blocked()">
           {{ id === 'generated' ? 'Ver fechas' : 'Guardar' }}
         </button>
         @if (id === 'generated' && review().length) {
@@ -99,7 +104,7 @@
           }
           <button
             type="button"
-            [disabled]="!checked().length || saving() || failed()"
+            [disabled]="!checked().length || saving() || failed() || !!blocked()"
             (click)="add()"
           >
             Guardar {{ checked().length }} {{ checked().length === 1 ? 'fecha' : 'fechas' }}
@@ -123,7 +128,7 @@
             "
             class="secondary"
             type="button"
-            [disabled]="saving() || failed()"
+            [disabled]="saving() || failed() || !!blocked()"
             (click)="changeStatus(item.plan)"
           >
             {{ item.cancelled ? 'Recuperar fecha' : 'Cancelar fecha' }}

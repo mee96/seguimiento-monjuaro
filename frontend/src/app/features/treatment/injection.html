@@ -11,7 +11,9 @@
 />
 @let d = draft();
 @let e = errors();
-@if (failed()) {
+@if (blocked(); as reason) {
+  <app-blocked-notice [reason]="reason" />
+} @else if (failed()) {
   <p role="alert">
     No se ha podido guardar en este dispositivo. No cierres esta pantalla y vuelve a intentarlo.
   </p>
@@ -22,7 +24,7 @@
   novalidate
   (submit)="$event.preventDefault(); submit()"
 >
-  <div [inert]="saving() || failed()" class="stack">
+  <div [inert]="saving() || failed() || !!blocked()" class="stack">
     <section class="card">
       <h2>Día y hora en que te la pusiste</h2>
       <app-moment [fields]="d" [errors]="e" [zone]="zone" (changed)="patch($event)" />
@@ -57,7 +59,7 @@
       }
     </section>
   </div>
-  <div [inert]="saving() || failed()" class="stack">
+  <div [inert]="saving() || failed() || !!blocked()" class="stack">
     <section class="card">
       <h2>Dosis administrada</h2>
       @if (doseMg) {
@@ -139,7 +141,7 @@
       }
     </section>
   </div>
-  <section [inert]="saving() || failed()" class="card full">
+  <section [inert]="saving() || failed() || !!blocked()" class="card full">
     <h2><label for="notes">Observaciones (opcional)</label></h2>
     <textarea
       id="notes"
@@ -153,6 +155,6 @@
       <p role="alert">{{ e.notes }}</p>
     }
   </section>
-  <button type="submit" class="full" [disabled]="saving()">Guardar</button>
+  <button type="submit" class="full" [disabled]="saving() || !!blocked()">Guardar</button>
 </form>
 <app-leave-dialog />

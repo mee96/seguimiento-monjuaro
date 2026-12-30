@@ -338,3 +338,95 @@ it('retries a rejected reading without a scale and never allows editing the reje
   });
   expect(store.status(store.rows()[0])).toBe('synced');
 });
+
+it.each(['own', 'external', 'failed', 'conflict'])(
+  'protects the open body_reading draft after a previous edit: %s',
+  async (mode) => {
+    const { server, sync, info, navigate, store } = setup();
+    server.seed('device', gym);
+    server.seed('body_reading', writeReading(reading));
+    await store.reload();
+    const id = (info.edit = 'one');
+    await sync.pause('locked');
+    await sync.enqueueSave('body_reading', id, 1, { notes: 'Primera' });
+    if (mode === 'own') await sync.enqueueSave('body_reading', id, 1, { notes: 'Segunda' });
+    await store.reload();
+    const f = form();
+    f.fill('#notes', 'Borrador');
+    if (mode === 'failed') server.failNext('save', { code: '23514' });
+    if (mode === 'conflict') server.touch('body_reading', id, { notes: 'Externa' });
+    await sync.resume('locked');
+    await sync.flush();
+    if (mode === 'external') server.touch('body_reading', id, { notes: 'Externa' });
+    await store.reload();
+    f.fixture.detectChanges();
+    const save = vi.spyOn(sync, 'enqueueSave');
+    f.submit();
+    await settle();
+    await sync.flush();
+    await settle();
+    f.fixture.detectChanges();
+    if (mode === 'own' || mode === 'external') {
+      expect(save.mock.calls[0].slice(0, 4)).toEqual([
+        'body_reading',
+        id,
+        mode === 'own' ? 3 : 2,
+        { notes: 'Borrador' },
+      ]);
+      expect(server.rows('body_reading').get(id)?.['notes']).toBe(
+        mode === 'own' ? 'Borrador' : 'Externa',
+      );
+      expect(await sync.conflicts()).toHaveLength(mode === 'own' ? 0 : 1);
+      return;
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(f.root.querySelector<HTMLTextAreaElement>('#notes')?.value).toBe('Borrador');
+    expect(f.root.textContent).not.toContain('No se ha podido guardar');
+    expect(f.root.textContent).toContain(
+      mode === 'failed'
+        ? 'El servidor no ha aceptado un cambio anterior de este registro. Vuelve a intentarlo desde Cuerpo antes de guardar este.'
+        : 'Este registro tiene dos versiones. Elige una antes de guardar este cambio.',
+    );
+    if (mode === 'conflict')
+      expect(f.root.querySelector('a[href="/sincronizacion/conflictos"]')).toBeTruthy();
+    expect(f.root.querySelector<HTMLButtonElement>('[type=submit]')?.disabled).toBe(true);
+    const dialog = f.root.querySelector('dialog')!;
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    const answer = (
+      f.fixture.componentInstance as { canLeave(): Promise<boolean> | boolean }
+    ).canLeave();
+    expect(dialog.open).toBe(true);
+    dialog.querySelector('button')!.click();
+    expect(await answer).toBe(false);
+  },
+);
+it('distinguishes a first read in progress from a read error and an offline result', async () => {
+  const { store, server } = setup();
+  const list = vi
+    .spyOn(server, 'list')
+    .mockResolvedValue({ ok: false, error: { httpStatus: 500, code: null } });
+  const f = form();
+  expect(f.root.textContent).toContain('Cargando tus registros');
+  expect(f.root.textContent).not.toContain('comparar con el pesaje anterior');
+  expect(f.root.textContent).not.toContain('comprobar la primera toma');
+  await store.reload();
+  f.fixture.detectChanges();
+  expect(f.root.textContent).toContain('No se puede comparar con el pesaje anterior.');
+  expect(f.root.textContent).toContain('No se puede comprobar la primera toma de ese día.');
+  expect(f.root.textContent).not.toMatch(/Sin conexión|Hace falta conexión/);
+  list.mockResolvedValue({ ok: false, error: { httpStatus: 0, code: null } });
+  await store.reload();
+  f.fixture.detectChanges();
+  expect(f.root.textContent).toContain(
+    'Sin conexión. No se puede comparar con el pesaje anterior.',
+  );
+  expect(f.root.textContent).toContain(
+    'Hace falta conexión para comprobar la primera toma de ese día.',
+  );
+});

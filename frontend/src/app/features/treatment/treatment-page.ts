@@ -8,11 +8,12 @@ import { EntryCard } from './entry-card';
 import { calendarDay, Entry } from './treatment';
 import { TreatmentStore } from './treatment-store';
 
-import { SaveStatus } from '../../shared/sync-status';
+import { SaveStatus, Discard, DiscardDialog } from '../../shared/sync-status';
 import { TreatmentStatus } from './treatment-status';
 @Component({
   selector: 'app-treatment',
-  imports: [TreatmentStatus, SaveStatus, ScreenHeader, Icon, MonthGrid, EntryCard],
+  providers: [Discard],
+  imports: [DiscardDialog, TreatmentStatus, SaveStatus, ScreenHeader, Icon, MonthGrid, EntryCard],
   templateUrl: './treatment-page.html',
   styleUrls: ['./layout.scss', './treatment-page.scss'],
 })

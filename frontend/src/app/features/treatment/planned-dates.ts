@@ -1,9 +1,10 @@
 import { Component, computed, signal } from '@angular/core';
 import { ScreenHeader } from '../../shared/screen-header';
+import { BlockedNotice } from '../../shared/blocked-notice';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { label } from './dates';
 import { generateDates } from './prescriptions';
-import { SaveStatus } from '../../shared/sync-status';
+import { SaveStatus, Discard, DiscardDialog } from '../../shared/sync-status';
 import { PlannedDose } from './treatment';
 import { TreatmentForm } from './treatment-form';
 
@@ -16,7 +17,8 @@ type Fields = typeof empty;
 
 @Component({
   selector: 'app-planned-dates',
-  imports: [SaveStatus, ScreenHeader, LeaveDialog],
+  providers: [Discard],
+  imports: [DiscardDialog, BlockedNotice, SaveStatus, ScreenHeader, LeaveDialog],
   templateUrl: './planned-dates.html',
   styleUrls: ['../../shared/form.scss', './layout.scss', './options.scss'],
 })
@@ -75,9 +77,16 @@ export class PlannedDates extends TreatmentForm {
     const plan = this.store.plans.find((p) => p.plannedOn === day);
     return plan ? (plan.status === 'cancelled' ? 'Cancelada' : 'Ya prevista') : undefined;
   }
+  private blockedPrescription(id: string) {
+    const rx = this.prescription(id);
+    const status = rx && this.store.status(rx);
+    if (status === 'failed' || status === 'conflict') this.blocked.set(status);
+    return this.blocked();
+  }
   protected submit(id: keyof typeof this.fields) {
     if (this.saving() || this.failed()) return;
     const { prescription, first, last } = this.fields[id];
+    if (this.blockedPrescription(prescription)) return;
     const rx = this.prescription(prescription);
     const { days, errors } = generateDates(rx, first, id === 'manual' ? first : last);
     this.errors[id] = errors;
@@ -107,6 +116,7 @@ export class PlannedDates extends TreatmentForm {
     this.focusError('#' + id);
   }
   protected add() {
+    if (this.blockedPrescription(this.fields.generated.prescription)) return;
     const rx = this.prescription(this.fields.generated.prescription);
     const count = this.checked().length;
     if (!rx || !count || this.saving() || this.failed()) return;

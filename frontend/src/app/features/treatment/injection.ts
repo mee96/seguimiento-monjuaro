@@ -1,4 +1,5 @@
 import { Moment } from '../../shared/moment';
+import { BlockedNotice } from '../../shared/blocked-notice';
 import { LeaveDialog } from '../../shared/leave-dialog';
 import { Component, computed, signal } from '@angular/core';
 import { TreatmentForm } from './treatment-form';
@@ -8,7 +9,7 @@ import { doseValue, Draft, nearest, openDates, sides, sites, validate } from './
 
 @Component({
   selector: 'app-injection',
-  imports: [ScreenHeader, Moment, LeaveDialog],
+  imports: [BlockedNotice, ScreenHeader, Moment, LeaveDialog],
   templateUrl: './injection.html',
   styleUrls: ['../../shared/form.scss', './layout.scss'],
 })
