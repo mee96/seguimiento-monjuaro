@@ -250,9 +250,13 @@ describe('Route protection', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(app.querySelector('router-outlet + *')).toBeNull();
       expect(session.state).toBe('loading');
+      fixture.detectChanges();
+      expect(app.querySelector('[role=status]')?.textContent).toBe('Cargando…');
       finishLoading();
       await navigation;
+      await fixture.whenStable();
       expect(router.url).toBe('/acceso');
+      expect(app.querySelector('.loading')).toBeNull();
     },
   );
   it('destroys the diary on expiry when returning to the foreground', async () => {

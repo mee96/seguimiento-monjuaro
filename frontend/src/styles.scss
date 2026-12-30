@@ -136,3 +136,11 @@ button:disabled {
     scroll-margin-bottom: calc(108px + env(safe-area-inset-bottom));
   }
 }
+
+// Shared by index.html, before the app starts, and the shell while it checks the session.
+.loading {
+  margin: 0;
+  padding: 40vh var(--space-20) 0;
+  text-align: center;
+  color: var(--c-texto-2);
+}

@@ -22,6 +22,9 @@
     }
   </nav>
 }
+@if (blocked()) {
+  <p class="loading" role="status">Cargando…</p>
+}
 <main [hidden]="blocked()" #content id="contenido" tabindex="-1">
   <router-outlet (activate)="onActivate()" />
 </main>
