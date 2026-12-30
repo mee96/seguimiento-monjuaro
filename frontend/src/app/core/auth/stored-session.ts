@@ -1,6 +1,6 @@
 import { SessionStore } from '../supabase/session-storage';
 import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
-import { AuthMethodEntry } from './totp-age';
+import { AuthMethodEntry } from './session-access';
 
 export interface StoredClaims {
   readonly aal: string | null;

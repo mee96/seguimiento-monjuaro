@@ -23,7 +23,7 @@ try {
     "script-src 'self'",
     // Angular adds component styles as inline <style> elements. Static hosting cannot issue nonces.
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self'",
     "font-src 'self'",
     `connect-src 'self' ${new URL(url).origin}`,
     "manifest-src 'self'",

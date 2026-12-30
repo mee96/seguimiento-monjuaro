@@ -6,6 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Security
+- Sign-in with Google instead of a password and TOTP codes (#117). The database accepts a session opened with Google in the last 30 days, or aal2 with a recent TOTP as before; a password on its own still reads and writes nothing. New migration, not yet applied to the real project. The app has one button, uses PKCE and never receives a token in the address. The content security policy no longer allows `data:` images, which only the QR code needed.
 - Security headers for Cloudflare Pages, written by the build: a content security policy that only allows requests to the site and to the configured Supabase origin, no inline scripts, no framing and no indexing. The browser tests run under the same policy (#113).
 - `.gitignore` blocks files that may hold personal data (spreadsheets, CSV/TSV, backups, dumps, photos) and Supabase CLI state; images only in `docs/screenshots/`, `frontend/src/assets/demo/` and `frontend/public/icons/`.
 - *Privacy guard* workflow on every push and pull request: file-type guard with its own tests, and gitleaks with Supabase-specific rules over the full history. Scope and limits in `docs/PRIVACY_GUARD.md`.

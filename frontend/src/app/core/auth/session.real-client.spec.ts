@@ -21,8 +21,8 @@ function b64(value: object): string {
 function storeExpiredSession(store: MemoryStore): void {
   const claims = {
     sub: '00000000-0000-4000-8000-000000000001',
-    aal: 'aal2',
-    amr: [{ method: 'totp', timestamp: NOW - 3600 }],
+    aal: 'aal1',
+    amr: [{ method: 'oauth', timestamp: NOW - 3600 }],
     exp: NOW - 60,
   };
   store.setItem(

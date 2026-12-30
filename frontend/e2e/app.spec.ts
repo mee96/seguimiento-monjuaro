@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { test, email, password, code } from './auth';
+import { test } from './auth';
 
 // Keep Auth requests visible to routing. The offline test runs with the worker enabled.
 test.use({ serviceWorkers: 'block' });
@@ -10,42 +10,44 @@ function heading(page: Page, name: string) {
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
 }
-async function login(page: Page, value = password) {
-  await page.getByLabel('Correo').fill(email);
-  await page.getByLabel('Contraseña').fill(value);
-  await button(page, 'Continuar').click();
-}
-async function verify(page: Page, value = code) {
-  await page.getByLabel('Escribe el código de 6 cifras').fill(value);
-  await button(page, 'Verificar').click();
+async function login(page: Page) {
+  await button(page, 'Entrar con Google').click();
 }
 async function signedOut(page: Page) {
   await expect(heading(page, 'Entrar')).toBeVisible();
   await expect(page).toHaveURL('/acceso');
   await expect(page.getByRole('navigation')).toHaveCount(0);
 }
-test.describe('wrong password', () => {
-  test.use({ rejection: 'password' });
+test.describe('an account without access', () => {
+  test.use({ rejection: 'account' });
+  test('stays on Entrar and can try another', async ({ page }) => {
+    await page.goto('/');
+    await login(page);
+    await expect(page.getByRole('alert')).toHaveText(
+      'Esa cuenta de Google no tiene acceso. Prueba con otra.',
+    );
+    await signedOut(page);
+    await expect(button(page, 'Entrar con Google')).toBeEnabled();
+  });
+});
+test.describe('a refused return from Google', () => {
+  test.use({ rejection: 'code' });
   test('stays on Entrar', async ({ page }) => {
     await page.goto('/');
-    await login(page, 'wrong');
-    await expect(page.getByRole('alert')).toHaveText('El correo o la contraseña no son correctos.');
+    await login(page);
+    await expect(page.getByRole('alert')).toHaveText('Algo ha fallado. Inténtalo otra vez.');
     await signedOut(page);
   });
 });
-test.describe('wrong code', () => {
-  test.use({ rejection: 'code' });
-  test('stays on Código', async ({ page }) => {
-    await page.goto('/');
-    await login(page);
-    await verify(page, '000000');
-    await expect(page.getByRole('alert')).toHaveText(
-      'El código no es válido o ha caducado. Prueba con el siguiente.',
-    );
-    await expect(heading(page, 'Código')).toBeVisible();
-    await expect(page).toHaveURL('/acceso');
-    await expect(page.getByRole('navigation')).toHaveCount(0);
-  });
+test('a link with an invented code opens nothing', async ({ page }) => {
+  await page.goto('/acceso?code=invented');
+  await signedOut(page);
+  await expect(page.getByRole('alert')).toBeVisible();
+  // Leave first: a change of fragment alone does not open the app again.
+  await page.goto('about:blank');
+  await page.goto('/acceso#access_token=invented&refresh_token=invented');
+  await expect(heading(page, 'Entrar')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
 });
 function navigate(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
@@ -66,7 +68,7 @@ test('says it is loading before the app starts and while the session is checked'
   await signedOut(page);
   await expect(page.getByText('Cargando…', { exact: true })).toHaveCount(0);
 });
-test('the published policy blocks other sites and allows the QR image', async ({ context }) => {
+test('the published policy blocks other sites', async ({ context }) => {
   // A page without the shared fixture, which fails on the console error expected here.
   const page = await context.newPage();
   const policy = (await page.goto('/'))?.headers()['content-security-policy'];
@@ -82,18 +84,13 @@ test('the published policy blocks other sites and allows the QR image', async ({
       ),
     );
     await fetch('https://other.invalid/').catch(() => undefined);
-    const image = new Image();
-    image.src =
-      'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"/>';
-    await image.decode();
-    return { blocked: await blocked, width: image.width };
+    return blocked;
   });
-  expect(result).toEqual({ blocked: 'connect-src', width: 5 });
+  expect(result).toBe('connect-src');
 });
 test('sign out protects history and direct links', async ({ page }) => {
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(heading(page, 'Inicio')).toBeVisible();
   // Wait for each screen: a second click cancels a pending navigation, and going
   // back would then leave the app.
@@ -167,9 +164,6 @@ test('accessible sign-in and navigation', async ({ page }) => {
   await check(page, 'Entrar');
   await widths(page);
   await login(page);
-  await check(page, 'Código');
-  await widths(page);
-  await verify(page);
   await check(page, 'Inicio');
   await widths(page);
   await navigate(page, 'Diario');
@@ -251,7 +245,6 @@ test('loading, first offline read and pending injection', async ({ page }) => {
   });
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(
     page.locator('app-treatment-status').getByText('Cargando tus registros…'),
   ).toBeVisible();
@@ -331,7 +324,6 @@ test('keep a pending change, then explicitly delete it before signing out', asyn
   });
   await page.goto('/');
   await login(page);
-  await verify(page);
   await page.getByRole('link', { name: 'Registrar inyección' }).click();
   await button(page, 'Ahora').click();
   await button(page, 'Brazo').click();
@@ -391,7 +383,6 @@ test('a pending weigh-in is visible in Cuerpo and Inicio', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Registrar peso' }).click();
   await button(page, 'Ahora').click();
@@ -427,7 +418,6 @@ test('a failed measurement read leaves weight and treatment available', async ({
   );
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Registrar inyección' })).toBeVisible();
@@ -445,7 +435,6 @@ test('failed weight read leaves treatment available', async ({ page }) => {
   );
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Registrar inyección' })).toBeVisible();
   await navigate(page, 'Cuerpo');
@@ -460,7 +449,6 @@ test('failed treatment read leaves weight available', async ({ page }) => {
   );
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByText('70,5 kg', { exact: true })).toBeVisible();
 });
@@ -471,7 +459,6 @@ test.describe('version selection', () => {
     test.setTimeout(90000);
     await page.goto('/');
     await login(page);
-    await verify(page);
     await navigate(page, 'Tratamiento');
     await button(page, 'Corregir').click();
     await page.locator('textarea').fill('Mi corrección');
@@ -513,7 +500,6 @@ test.describe('version selection', () => {
   test('refreshes an open conflict when another tab resolves it', async ({ page, context }) => {
     await page.goto('/');
     await login(page);
-    await verify(page);
     await navigate(page, 'Tratamiento');
     await button(page, 'Corregir').click();
     await page.locator('textarea').fill('Mi corrección');
@@ -524,7 +510,6 @@ test.describe('version selection', () => {
     const other = await context.newPage();
     await other.goto('/');
     await login(other);
-    await verify(other);
     await expect(other.getByText('Hay 1 registro con dos versiones.')).toBeVisible();
     await other.getByRole('link', { name: 'Elegir versión' }).click();
     await button(other, 'Quedarme con lo del servidor').click();
@@ -539,7 +524,6 @@ test('a pending measurement reaches Cuerpo and Inicio and then syncs', async ({ 
   test.setTimeout(90000);
   await page.goto('/');
   await login(page);
-  await verify(page);
   await expect(page.getByText('Cintura · 78,5 cm')).toBeVisible();
   await page.getByRole('link', { name: 'Registrar medidas' }).click();
   await button(page, 'Hoy').click();
@@ -586,7 +570,6 @@ test('diary autosaves a section on this device and updates the week', async ({ p
   });
   await page.goto('/');
   await login(page);
-  await verify(page);
   await navigate(page, 'Diario');
   await page.getByRole('button', { name: /^Energía y descanso/ }).click();
   await button(page, 'Media hora más').focus();

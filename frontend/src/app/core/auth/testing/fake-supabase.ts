@@ -12,11 +12,9 @@ export interface FakeAuthState {
   level: 'aal1' | 'aal2' | null;
   methods: (FakeMethod | string)[];
   signInError: unknown;
-  verifyError: unknown;
+  exchangeError: unknown;
   signOutError: unknown;
   signOutThrows: boolean;
-  factors: { id: string; friendly_name?: string }[];
-  unverified: { id: string; friendly_name?: string; factor_type: string; status: string }[];
   /** No network and an expired access token: the client cannot refresh it. */
   offline: boolean;
   /** The refresh token was refused by the server (for example after a global sign-out). */
@@ -47,11 +45,9 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
     level: null,
     methods: [],
     signInError: null,
-    verifyError: null,
+    exchangeError: null,
     signOutError: null,
     signOutThrows: false,
-    factors: [],
-    unverified: [],
     offline: false,
     refreshRefused: null,
     ...initial,
@@ -75,15 +71,19 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
       }
       return { data: { session: state.hasSession ? { access_token: 'fake' } : null }, error: null };
     },
-    async signInWithPassword(params: { email: string; password: string }) {
-      calls.push(`signIn:${params.email}`);
-      if (state.signInError) {
-        return { data: { user: null, session: null }, error: state.signInError };
+    async signInWithOAuth(params: { provider: string; options: { redirectTo: string } }) {
+      calls.push(`signIn:${params.provider}:${new URL(params.options.redirectTo).pathname}`);
+      return { data: {}, error: state.signInError };
+    },
+    async exchangeCodeForSession(code: string) {
+      calls.push(`exchange:${code}`);
+      if (state.exchangeError) {
+        return { data: { user: null, session: null }, error: state.exchangeError };
       }
       state.hasSession = true;
       state.level = 'aal1';
-      state.methods = [{ method: 'password', timestamp: 1 }];
-      store.setItem(SESSION_STORAGE_KEY, 'session');
+      state.methods = [{ method: 'oauth', timestamp: 1_800_000_000 }];
+      storeFakeSession(store, { aal: 'aal1', amr: state.methods });
       return { data: {}, error: null };
     },
     async signOut(params: { scope: string }) {
@@ -95,41 +95,6 @@ export function fakeSupabase(store: MemoryStore, initial: Partial<FakeAuthState>
       return { error: state.signOutError };
     },
     mfa: {
-      async listFactors() {
-        const verified = state.factors.map((f) => ({
-          ...f,
-          factor_type: 'totp',
-          status: 'verified',
-        }));
-        return {
-          data: { totp: state.factors, all: [...verified, ...state.unverified] },
-          error: null,
-        };
-      },
-      async unenroll(params: { factorId: string }) {
-        calls.push(`unenroll:${params.factorId}`);
-        state.unverified = state.unverified.filter((f) => f.id !== params.factorId);
-        return { data: { id: params.factorId }, error: null };
-      },
-      async enroll(params: { factorType: string; friendlyName: string }) {
-        calls.push(`enroll:${params.factorType}`);
-        return {
-          data: {
-            id: 'factor-1',
-            totp: { qr_code: 'data:qr', secret: 'SECRET', uri: 'otpauth://x' },
-          },
-          error: null,
-        };
-      },
-      async challengeAndVerify(params: { factorId: string; code: string }) {
-        calls.push(`verify:${params.factorId}`);
-        if (state.verifyError) {
-          return { data: null, error: state.verifyError };
-        }
-        state.level = 'aal2';
-        state.methods = [{ method: 'totp', timestamp: 1_800_000_000 }, ...state.methods];
-        return { data: {}, error: null };
-      },
       async getAuthenticatorAssuranceLevel() {
         return {
           data: {

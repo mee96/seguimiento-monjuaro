@@ -13,6 +13,7 @@ import { AppUpdates } from './app-updates';
 import { MeasurementStore } from './features/body/measurement-store';
 import { AuthFailure, AuthFailureKind } from './core/auth/auth-failure';
 import { NOW_SECONDS, SessionService } from './core/auth/session.service';
+import { SIGN_IN_CALLBACK, SignInCallback } from './core/auth/sign-in-callback';
 import { fakeSupabase, FakeAuthState } from './core/auth/testing/fake-supabase';
 import { MemoryStore, SESSION_STORE } from './core/supabase/session-storage';
 import { SUPABASE_CLIENT } from './core/supabase/supabase-client';
@@ -32,15 +33,17 @@ const pages = [
 const now = 1_800_000_000;
 const ready: Partial<FakeAuthState> = {
   hasSession: true,
-  level: 'aal2',
-  methods: [{ method: 'totp', timestamp: now }],
+  level: 'aal1',
+  methods: [{ method: 'oauth', timestamp: now }],
 };
 const needs: Partial<FakeAuthState> = { hasSession: true, level: 'aal1' };
-const expired = { ...ready, methods: [{ method: 'totp', timestamp: 1 }] };
-const one = [{ id: 'one', friendly_name: 'Móvil principal' }];
-const two = [...one, { id: 'two' }];
+const expired = { ...ready, methods: [{ method: 'oauth', timestamp: 1 }] };
 
-function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
+function setup(
+  initial: Partial<FakeAuthState> = {},
+  loading = false,
+  callback: SignInCallback | null = null,
+) {
   const store = new MemoryStore();
   if (initial.hasSession)
     storeFakeSession(store, { aal: initial.level ?? 'aal1', amr: initial.methods ?? [] });
@@ -61,6 +64,7 @@ function setup(initial: Partial<FakeAuthState> = {}, loading = false) {
       { provide: SUPABASE_CLIENT, useValue: () => Promise.resolve(fake.client) },
       { provide: SESSION_STORE, useValue: store },
       { provide: NOW_SECONDS, useValue: () => now },
+      { provide: SIGN_IN_CALLBACK, useValue: callback },
     ],
   });
   const zone = TestBed.inject(ZONE)();
@@ -260,7 +264,7 @@ describe('Route protection', () => {
     },
   );
   it('destroys the diary on expiry when returning to the foreground', async () => {
-    const { open, fake, stable, router, app } = setup({ ...ready, factors: two });
+    const { open, fake, stable, router, app } = setup(ready);
     await open('/diario');
     const tile = app.querySelector('app-section-tile')!;
     expect(tile.isConnected).toBe(true);
@@ -282,29 +286,34 @@ describe('Access', () => {
     expect(app.textContent).toContain('Cargando…');
     expect(app.querySelector('form,nav')).toBeNull();
   });
-  it('returns to the password step with the email only', async () => {
-    const { open, input, button, stable, app, fake, store } = setup({ factors: one });
-    // The password fake stores a placeholder. Give the outbox a real test owner.
-    const signIn = fake.client.auth.signInWithPassword.bind(fake.client.auth);
-    vi.spyOn(fake.client.auth, 'signInWithPassword').mockImplementationOnce(async (credentials) => {
-      const result = await signIn(credentials);
-      if (!result.error) storeFakeSession(store, { aal: 'aal1', amr: [] });
-      return result;
-    });
+  it('goes to Google from the only button, once per press', async () => {
+    const { open, button, stable, app, fake } = setup();
     await open();
-    const mail = input('[type=email]', 'persona@example.invalid');
-    input('#password', 'inventada');
-    button('Continuar').click();
+    expect(app.querySelector('input,form')).toBeNull();
+    button('Entrar con Google').click();
+    button('Entrar con Google').click();
     await stable();
-    expect(TestBed.inject(SyncService).userId).toBe('synthetic-user');
-    button('Volver').click();
-    await stable();
-    expect(fake.calls).toContain('signOut:local');
-    expect(app.querySelector<HTMLInputElement>('[type=email]')?.value).toBe(mail.value);
-    expect(app.querySelector<HTMLInputElement>('#password')?.value).toBe('');
+    expect(fake.calls).toEqual(['signIn:google:/acceso']);
+    expect(button('Entrar con Google').disabled).toBe(false);
   });
-  it('checks a paused outbox from Código without trying to send', async () => {
-    const { open, app, button, stable, fake } = setup({ ...needs, factors: one });
+  it('opens Inicio when it comes back from Google', async () => {
+    const { open, router, fake } = setup({}, false, { code: 'one-time' });
+    await open();
+    expect(fake.calls).toEqual(['exchange:one-time']);
+    expect(router.url).toBe('/');
+    expect(TestBed.inject(SyncService).userId).toBe('synthetic-user');
+  });
+  it('offers Google and sign-out to a session the server does not accept', async () => {
+    const { open, app, button, stable, session } = setup(needs);
+    await open();
+    expect(app.textContent).not.toContain('Han pasado 30 días');
+    expect(button('Entrar con Google').disabled).toBe(false);
+    button('Cerrar sesión').click();
+    await stable();
+    expect(session.state).toBe('signed-out');
+  });
+  it('checks a paused outbox from Acceso without trying to send', async () => {
+    const { open, app, button, stable, fake } = setup(needs);
     await open();
     const sync = TestBed.inject(SyncService);
     await sync.enqueueInsert('body_reading', { id: crypto.randomUUID(), notes: 'nota inventada' });
@@ -318,7 +327,7 @@ describe('Access', () => {
     dialog.close = () => {
       dialog.open = false;
     };
-    button('Volver').click();
+    button('Cerrar sesión').click();
     await stable();
     expect(dialog.open).toBe(true);
     expect(dialog.textContent).toContain('Hay 1 cambio sin enviar');
@@ -329,8 +338,8 @@ describe('Access', () => {
     await stable();
     expect(await sync.pendingSummary()).toHaveLength(1);
   });
-  it('completes sign-out from Código even if storage becomes unreadable after deletion', async () => {
-    const { open, app, button, stable, input, session, fake } = setup({ ...needs, factors: one });
+  it('completes sign-out from Acceso even if storage becomes unreadable after deletion', async () => {
+    const { open, app, button, stable, input, session, fake } = setup(needs);
     await open();
     const sync = TestBed.inject(SyncService);
     const stored = await TestBed.inject(OUTBOX_STORE_FACTORY)(sync.userId!);
@@ -344,7 +353,7 @@ describe('Access', () => {
     dialog.close = () => {
       dialog.open = false;
     };
-    button('Volver').click();
+    button('Cerrar sesión').click();
     await stable();
     const remove = 'Borrar los cambios y cerrar sesión';
     button(remove).click();
@@ -364,112 +373,32 @@ describe('Access', () => {
     expect(app.textContent).not.toContain('lectura fallida');
     stored.close();
   });
-  it('uses the available name if the second name is taken', async () => {
-    const { open, session, button, stable } = setup({
-      ...ready,
-      factors: [{ id: 'two', friendly_name: 'Segundo dispositivo' }],
-    });
-    const enrol = vi.spyOn(session, 'enrolTotp');
-    await open();
-    button('Empezar').click();
-    await stable();
-    expect(enrol).toHaveBeenCalledWith('Móvil principal');
-  });
-  it('opens Inicio with two verified factors', async () => {
-    const { open, router } = setup({ ...ready, factors: two });
-    await open();
-    expect(router.url).toBe('/');
-  });
-  it('retries a failed list without offering enrolment', async () => {
-    const { session, open, app, button, stable } = setup({ ...needs, factors: one });
-    vi.spyOn(session, 'listTotpFactors').mockRejectedValueOnce(new AuthFailure('network'));
-    await open();
-    expect(app.textContent).toContain('No hay conexión con el servidor.');
-    expect(app.textContent).not.toContain('Empezar');
-    button('Reintentar').click();
-    await stable();
-    expect(app.textContent).toContain('Paso 2 de 2');
-  });
   const errors: [AuthFailureKind, string][] = [
-    ['invalid-credentials', 'El correo o la contraseña no son correctos.'],
-    ['invalid-code', 'El código no es válido o ha caducado. Prueba con el siguiente.'],
+    ['not-allowed', 'Esa cuenta de Google no tiene acceso. Prueba con otra.'],
+    ['cancelled', 'No has terminado de entrar con Google. Inténtalo otra vez.'],
     ['rate-limited', 'Demasiados intentos. Espera unos minutos y vuelve a probar.'],
     ['network', 'No hay conexión con el servidor.'],
     ['unexpected', 'Algo ha fallado. Inténtalo otra vez.'],
   ];
-  it.each(errors)('announces %s and clears and focuses the field', async (kind, message) => {
-    const password = kind !== 'invalid-code';
-    const failure = new AuthFailure(kind);
-    const { open, button, input, app, stable } = setup(
-      password ? { signInError: failure } : { ...needs, factors: two, verifyError: failure },
+  it.each(errors)('announces %s, coming back or leaving, and can try again', async (kind, text) => {
+    const { open, button, app, stable, fake } = setup(
+      { signInError: new AuthFailure(kind) },
+      false,
+      {
+        failure: kind,
+      },
     );
     await open();
-    if (password) input('[type=email]', 'persona@example.invalid');
-    const field = password ? input('#password', 'inventada') : input('#digits', '123 456');
-    button(password ? 'Continuar' : 'Verificar').click();
+    const alert = () => app.querySelector('[role=alert]')?.textContent;
+    expect(alert()).toBe(text);
+    button('Entrar con Google').click();
     await stable();
-    expect(app.querySelector('[role=alert]')?.textContent).toBe(message);
-    expect(field.value).toBe('');
-    expect(document.activeElement).toBe(field);
-  });
-  it('selects a device, normalizes pasted digits and waits for submit', async () => {
-    const { open, input, button, fake, app, stable, router } = setup({ ...needs, factors: two });
-    await open();
-    expect(app.textContent).toContain('Código 2');
-    app.querySelectorAll<HTMLInputElement>('[type=radio]')[1].click();
-    input('#digits', '123 4');
-    expect(button('Verificar').disabled).toBe(true);
-    expect(input('#digits', '123 45x67').value).toBe('123456');
-    expect(fake.calls).toEqual([]);
-    button('Verificar').click();
+    expect(alert()).toBe(text);
+    fake.state.signInError = null;
+    button('Entrar con Google').click();
     await stable();
-    expect(fake.calls).toEqual(['verify:two']);
-    expect(router.url).toBe('/');
+    expect(alert()).toBeUndefined();
   });
-  it('starts each enrolment once and drops the key and QR on verification', async () => {
-    const { open, button, input, app, fake, stable, session, router } = setup(needs);
-    const enrol = vi.spyOn(session, 'enrolTotp');
-    await open();
-    for (const factor of [...one, { id: 'two', friendly_name: 'Segundo dispositivo' }]) {
-      expect(enrol).toHaveBeenCalledTimes(fake.state.factors.length);
-      button('Empezar').click();
-      button('Empezar').click();
-      await stable();
-      expect(enrol).toHaveBeenCalledTimes(fake.state.factors.length + 1);
-      expect(enrol).toHaveBeenLastCalledWith(factor.friendly_name);
-      button('Mostrar la clave').click();
-      await stable();
-      expect(app.querySelectorAll('img,strong')).toHaveLength(2);
-      fake.state.factors.push(factor);
-      input('#digits', '123456');
-      button('Verificar').click();
-      await stable();
-      expect(app.querySelector('img,strong')).toBeNull();
-    }
-    button('Entrar').click();
-    await stable();
-    expect(router.url).toBe('/');
-  });
-  it.each(['leave', 'sign out'])(
-    'opens second setup with one factor and clears on %s',
-    async (action) => {
-      const { open, app, button, stable, router, session } = setup({ ...ready, factors: one });
-      const enrol = vi.spyOn(session, 'enrolTotp');
-      await open();
-      expect(app.textContent).toContain('Verificado');
-      expect(enrol).not.toHaveBeenCalled();
-      button('Empezar').click();
-      await stable();
-      expect(enrol).toHaveBeenCalledWith('Segundo dispositivo');
-      button('Mostrar la clave').click();
-      await stable();
-      expect(app.querySelectorAll('img,strong')).toHaveLength(2);
-      if (action === 'leave') await router.navigateByUrl('/');
-      else button('Cerrar sesión').click();
-      await stable();
-      expect(app.querySelector('img,strong')).toBeNull();
-    },
-  );
 });
 
 describe('Inicio', () => {
@@ -485,16 +414,6 @@ describe('Inicio', () => {
     expect(app.querySelector('app-moment .days [aria-pressed="true"]')).toBeNull();
     expect(app.querySelector<HTMLSelectElement>('#plan')?.value).toBe('unset');
   });
-  it.each(['one', 'two', 'unavailable'])(
-    'offers setup only for one verified factor (%s)',
-    async (mode) => {
-      const { open, app, session } = setup({ ...ready, factors: mode === 'two' ? two : one });
-      if (mode === 'unavailable')
-        vi.spyOn(session, 'listTotpFactors').mockRejectedValue(new AuthFailure('network'));
-      await open('/');
-      expect(!!app.querySelector('main a[href="/acceso"]')).toBe(mode === 'one');
-    },
-  );
   it('warns on access when only local sign-out succeeded', async () => {
     const { open, button, stable, router, app } = setup({ ...ready, signOutThrows: true });
     await open('/');
@@ -711,7 +630,7 @@ describe('App updates', () => {
       checkForUpdate: vi.fn<SwUpdate['checkForUpdate']>().mockResolvedValue(false),
     };
     TestBed.configureTestingModule({ providers: [{ provide: SwUpdate, useValue: worker }] });
-    const page = setup({ ...ready, factors: one });
+    const page = setup(ready);
     const reload = vi
       .spyOn(TestBed.inject(AppUpdates), 'reload')
       .mockImplementation(() => undefined);
@@ -745,7 +664,6 @@ describe('App updates', () => {
     expect(app.textContent).not.toContain(heading);
     await open('/');
     expect(app.querySelector('[aria-live="polite"] h2')?.textContent).toBe(heading);
-    expect(app.textContent).toMatch(/Falta tu segundo código.*Hay una versión nueva/s);
     expect(reload).not.toHaveBeenCalled();
     button('Actualizar').click();
     expect(reload).toHaveBeenCalledOnce();

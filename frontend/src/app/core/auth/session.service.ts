@@ -1,34 +1,26 @@
+import { DOCUMENT } from '@angular/common';
 import { inject, Injectable, InjectionToken, OnDestroy } from '@angular/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
 import { SESSION_STORE } from '../supabase/session-storage';
 import { SUPABASE_CLIENT } from '../supabase/supabase-client';
-import { AuthFailure, isRetryableAuthError, toAuthFailure } from './auth-failure';
+import { AuthFailure, AuthFailureKind, isRetryableAuthError, toAuthFailure } from './auth-failure';
 import { readStoredClaims } from './stored-session';
-import { AuthMethodEntry, checkTotpAge } from './totp-age';
+import { AuthMethodEntry, checkAccess } from './session-access';
+import { CALLBACK_PATH, SIGN_IN_CALLBACK, SignInCallback } from './sign-in-callback';
 
 /**
- * loading: the stored session is still being read.
+ * loading: the stored session is still being read, or a sign-in is being finished.
  * signed-out: no session.
- * needs-totp: password accepted (aal1), TOTP not verified yet.
- * totp-expired: aal2, but the last TOTP is older than 30 days, so the server returns no data (P2).
- * ready: aal2 with a TOTP from the last 30 days.
+ * needs-totp: a session the server does not accept, such as one opened with a password alone.
+ * totp-expired: she signed in more than 30 days ago, so the server returns no data (P2).
+ * ready: signed in with Google in the last 30 days (or aal2 with a TOTP from the last 30 days).
+ *
+ * In both middle states the way out is to sign in with Google again. They keep their names
+ * because the sync engine uses them too.
  */
 export type SessionState = 'loading' | 'signed-out' | 'needs-totp' | 'totp-expired' | 'ready';
-
-export interface TotpEnrolment {
-  readonly factorId: string;
-  /** SVG data URL for the authenticator app. Show it once; never store or log it. */
-  readonly qrCode: string;
-  /** Shown once for manual entry; never store or log it. */
-  readonly secret: string;
-}
-
-export interface TotpFactor {
-  readonly id: string;
-  readonly friendlyName: string | null;
-}
 
 export interface SignOutResult {
   /**
@@ -66,6 +58,7 @@ const TIMED_OUT = Symbol('timed out');
 const STORED_KEYS = [
   SESSION_STORAGE_KEY,
   `${SESSION_STORAGE_KEY}-code-verifier`,
+  `${SESSION_STORAGE_KEY}-flows-code-verifier`,
   `${SESSION_STORAGE_KEY}-user`,
 ];
 
@@ -77,6 +70,10 @@ export class SessionService implements OnDestroy {
   private readonly checkTimeoutMs = inject(SESSION_CHECK_TIMEOUT_MS);
   private readonly isOnline = inject(IS_ONLINE);
   private readonly stateSubject = new BehaviorSubject<SessionState>('loading');
+  private readonly document = inject(DOCUMENT);
+  private callbackFailure: AuthFailureKind | null = null;
+  /** The sign-in this page was opened to finish. The state is not computed before it ends. */
+  private readonly callback: Promise<void>;
   private unsubscribe: (() => void) | null = null;
   private destroyed = false;
 
@@ -88,6 +85,7 @@ export class SessionService implements OnDestroy {
   constructor() {
     // A state decided offline is checked with the server as soon as the network is back.
     globalThis.addEventListener?.('online', this.onOnline);
+    this.callback = this.finishSignIn(inject(SIGN_IN_CALLBACK));
     void this.refresh();
   }
 
@@ -130,46 +128,38 @@ export class SessionService implements OnDestroy {
     return next;
   }
 
-  /** Password step. The session stays aal1 until a TOTP is verified. */
-  async signIn(email: string, password: string): Promise<SessionState> {
-    const { error } = await (await this.auth()).signInWithPassword({ email, password });
-    if (error) {
-      throw toAuthFailure(error);
+  /**
+   * Leaves the app to choose a Google account. Google and Supabase then open the app again at
+   * CALLBACK_PATH with a one-time code. The app never sees the Google password.
+   */
+  async signInWithGoogle(): Promise<void> {
+    if (!this.isOnline()) {
+      // Leaving the app without a network would end on the browser's error page.
+      throw new AuthFailure('network');
     }
-    return this.refresh();
-  }
-
-  /** Verified TOTP factors of the signed-in user (check 3 expects two). */
-  async listTotpFactors(): Promise<TotpFactor[]> {
-    const { data, error } = await (await this.auth()).mfa.listFactors();
-    if (error) {
-      throw toAuthFailure(error);
-    }
-    return data.totp.map((f) => ({ id: f.id, friendlyName: f.friendly_name ?? null }));
-  }
-
-  /** Starts a TOTP enrolment. It only counts once verifyTotp succeeds with a code from the app. */
-  async enrolTotp(friendlyName: string): Promise<TotpEnrolment> {
-    await this.removeUnverifiedTotp(friendlyName);
-    const { data, error } = await (
+    const { error } = await (
       await this.auth()
-    ).mfa.enroll({ factorType: 'totp', friendlyName });
+    ).signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: this.document.location.origin + CALLBACK_PATH,
+        // Always show the account chooser: otherwise Google may reuse an account without access.
+        queryParams: { prompt: 'select_account' },
+      },
+    });
     if (error) {
       throw toAuthFailure(error);
     }
-    return { factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret };
   }
 
-  /** Verifies a 6-digit code. On success the session becomes aal2 with a new TOTP timestamp. */
-  async verifyTotp(factorId: string, code: string): Promise<SessionState> {
-    if (!/^[0-9]{6}$/.test(code)) {
-      throw new AuthFailure('invalid-code');
-    }
-    const { error } = await (await this.auth()).mfa.challengeAndVerify({ factorId, code });
-    if (error) {
-      throw toAuthFailure(error);
-    }
-    return this.refresh();
+  /**
+   * Why the sign-in this page was opened to finish did not work, once. Ask for it when the state
+   * is known. Later calls return null, so an old reason is not shown again.
+   */
+  takeSignInFailure(): AuthFailureKind | null {
+    const failure = this.callbackFailure;
+    this.callbackFailure = null;
+    return failure;
   }
 
   /**
@@ -195,30 +185,31 @@ export class SessionService implements OnDestroy {
     return { serverSignedOut };
   }
 
-  /**
-   * An enrolment interrupted by a reload leaves an unverified factor with the same name, and the
-   * next enrol would fail. Remove only unverified TOTP factors with that name, never a verified one.
-   */
-  private async removeUnverifiedTotp(friendlyName: string): Promise<void> {
-    const { data, error } = await (await this.auth()).mfa.listFactors();
-    if (error) {
-      throw toAuthFailure(error);
+  /** Exchanges the one-time code for a session. Never throws. */
+  private async finishSignIn(callback: SignInCallback | null): Promise<void> {
+    if (!callback) {
+      return;
     }
-    const stale = data.all.filter(
-      (f) =>
-        f.factor_type === 'totp' && f.status === 'unverified' && f.friendly_name === friendlyName,
-    );
-    for (const factor of stale) {
-      const { error: unenrolError } = await (
-        await this.auth()
-      ).mfa.unenroll({ factorId: factor.id });
-      if (unenrolError) {
-        throw toAuthFailure(unenrolError);
+    if ('failure' in callback) {
+      this.callbackFailure = callback.failure;
+      return;
+    }
+    try {
+      const result = await this.withTimeout(
+        this.auth().then((auth) => auth.exchangeCodeForSession(callback.code)),
+      );
+      if (result === TIMED_OUT) {
+        this.callbackFailure = 'network';
+      } else if (result.error) {
+        this.callbackFailure = toAuthFailure(result.error).kind;
       }
+    } catch (error) {
+      this.callbackFailure = toAuthFailure(error).kind;
     }
   }
 
   private async computeState(): Promise<SessionState> {
+    await this.callback;
     try {
       if (!this.isOnline()) {
         return this.offlineState();
@@ -240,10 +231,7 @@ export class SessionService implements OnDestroy {
       if (error) {
         return isRetryableAuthError(error) ? this.offlineState() : 'needs-totp';
       }
-      if (data.currentLevel !== 'aal2') {
-        return 'needs-totp';
-      }
-      return this.fromTotp(data.currentAuthenticationMethods);
+      return this.fromClaims(data.currentLevel, data.currentAuthenticationMethods);
     } catch (error) {
       const offline =
         (error instanceof AuthFailure && error.kind === 'network') || isRetryableAuthError(error);
@@ -254,7 +242,7 @@ export class SessionService implements OnDestroy {
   /**
    * The server cannot be reached, so an expired access token cannot be refreshed. Supabase then
    * reports no session but keeps it stored. "No session" and "no network" are not the same: decide
-   * from the tokens this device still holds, with the same 30-day TOTP rule (P2). The server checks
+   * from the tokens this device still holds, with the same 30-day rule (P2). The server checks
    * every request again once it is reachable; a session ended elsewhere (scope global) is only
    * noticed then.
    */
@@ -263,10 +251,7 @@ export class SessionService implements OnDestroy {
     if (!claims) {
       return 'signed-out';
     }
-    if (claims.aal !== 'aal2') {
-      return 'needs-totp';
-    }
-    return this.fromTotp(claims.amr);
+    return this.fromClaims(claims.aal, claims.amr);
   }
 
   private async withTimeout<T>(work: Promise<T>): Promise<T | typeof TIMED_OUT> {
@@ -281,8 +266,11 @@ export class SessionService implements OnDestroy {
     }
   }
 
-  private fromTotp(methods: readonly (AuthMethodEntry | string)[]): SessionState {
-    const totp = checkTotpAge(methods, this.now());
-    return totp === 'ok' ? 'ready' : totp === 'expired' ? 'totp-expired' : 'needs-totp';
+  private fromClaims(
+    aal: string | null,
+    methods: readonly (AuthMethodEntry | string)[],
+  ): SessionState {
+    const access = checkAccess(aal, methods, this.now());
+    return access === 'ok' ? 'ready' : access === 'expired' ? 'totp-expired' : 'needs-totp';
   }
 }

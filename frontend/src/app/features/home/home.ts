@@ -1,8 +1,7 @@
 import { SyncService } from '../../core/sync/sync.service';
 import { AppUpdates } from '../../app-updates';
-import { Component, computed, inject, resource } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { SessionService } from '../../core/auth/session.service';
 import { ScreenHeader } from '../../shared/screen-header';
 import { label } from '../../shared/dates';
 import { SignOut } from '../sign-out';
@@ -27,8 +26,6 @@ import { TreatmentStatus } from '../treatment/treatment-status';
 export class Home {
   protected readonly sync = inject(SyncService);
   protected readonly updates = inject(AppUpdates);
-  private readonly session = inject(SessionService);
-  protected readonly factors = resource({ loader: () => this.session.listTotpFactors() });
   protected readonly treatment = inject(TreatmentStore);
   protected readonly weights = inject(WeightStore);
   protected readonly zone = this.weights.zone();

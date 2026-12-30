@@ -37,7 +37,9 @@ export async function createSupabaseClient(
       storageKey: SESSION_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
-      // Tokens never travel in the URL.
+      // The address only carries a one-time code, useless without the verifier this device
+      // keeps. Tokens never travel in it. The session service reads the code itself.
+      flowType: 'pkce',
       detectSessionInUrl: false,
     },
   });

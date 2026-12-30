@@ -1,28 +1,21 @@
+import { createHash } from 'node:crypto';
 import { test as base, expect } from '@playwright/test';
 
-export const email = 'prueba@example.invalid';
-export const password = 'invented-password';
-export const code = '123456';
 const user = {
   id: '00000000-0000-4000-8000-000000000001',
-  email,
-  factors: ['primary', 'backup'].map((id) => ({
-    id,
-    factor_type: 'totp',
-    status: 'verified',
-    friendly_name: id,
-  })),
+  email: 'prueba@example.invalid',
+  app_metadata: { provider: 'google', providers: ['google'] },
 };
 function encode(data: object) {
   return Buffer.from(JSON.stringify(data)).toString('base64url');
 }
-function session(verified: boolean) {
+function session() {
   const timestamp = Math.floor(Date.now() / 1000);
   const claims = {
     sub: user.id,
     exp: timestamp + 3600,
-    aal: verified ? 'aal2' : 'aal1',
-    amr: [{ method: verified ? 'totp' : 'password', timestamp }],
+    aal: 'aal1',
+    amr: [{ method: 'oauth', timestamp }],
   };
   return {
     user,
@@ -37,7 +30,7 @@ function session(verified: boolean) {
   };
 }
 
-export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'code' | null }>({
+export const test = base.extend<{ conflict: boolean; rejection: 'account' | 'code' | null }>({
   rejection: null,
   conflict: false,
   page: async ({ page, context, baseURL, rejection, conflict }, use) => {
@@ -148,7 +141,7 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
       ],
     };
     let signedIn = false;
-    let challenged = false;
+    let challenge = '';
     let bearer = '';
     context.on('weberror', (error) => errors.push(String(error.error())));
     context.on('console', (message) => {
@@ -174,12 +167,6 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin === baseURL) return route.continue();
-      function reject(kind: 'password' | 'code') {
-        if (rejection === kind) rejected.add(url.href);
-        else errors.push('Unexpected rejection: ' + kind);
-        const errorCode = kind === 'password' ? 'invalid_credentials' : 'mfa_verification_failed';
-        return route.fulfill({ status: 400, json: { error_code: errorCode, msg: errorCode } });
-      }
       if (url.origin === 'https://example.invalid') {
         if (
           signedIn &&
@@ -219,30 +206,55 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           return route.fulfill({ status: 201, json: [row] });
         }
         switch (request.method() + ' ' + url.pathname) {
+          // The page Google would show. It sends the browser back as Supabase does. A script does
+          // it because WebKit cannot fulfil a request with a redirect.
+          case 'GET /auth/v1/authorize': {
+            const query = url.searchParams;
+            const back = new URL(query.get('redirect_to') ?? '');
+            challenge = query.get('code_challenge') ?? '';
+            if (
+              query.get('provider') !== 'google' ||
+              query.get('code_challenge_method') !== 's256' ||
+              back.href !== baseURL + '/acceso'
+            )
+              break;
+            if (rejection === 'account') {
+              back.searchParams.set('error', 'access_denied');
+              back.searchParams.set('error_code', 'signup_disabled');
+              back.searchParams.set('error_description', 'Signups not allowed for this instance');
+            } else back.searchParams.set('code', 'one-time-code');
+            const target = JSON.stringify(back.href);
+            return route.fulfill({
+              contentType: 'text/html',
+              body: '<!doctype html><script>location.replace(' + target + ')</script>',
+            });
+          }
           case 'POST /auth/v1/token': {
             const body = request.postDataJSON();
-            if (body.email !== email || body.password !== password) return reject('password');
+            const verifier = createHash('sha256').update(body.code_verifier ?? '');
+            if (
+              url.searchParams.get('grant_type') !== 'pkce' ||
+              body.auth_code !== 'one-time-code' ||
+              !challenge ||
+              verifier.digest('base64url') !== challenge
+            )
+              break;
+            challenge = '';
+            if (rejection === 'code') {
+              rejected.add(url.href);
+              const error_code = 'flow_state_expired';
+              return route.fulfill({ status: 400, json: { error_code, msg: error_code } });
+            }
             signedIn = true;
-            return route.fulfill({ json: session(false) });
+            const opened = session();
+            bearer = 'Bearer ' + opened.access_token;
+            return route.fulfill({ json: opened });
           }
           case 'GET /auth/v1/user':
             if (signedIn) return route.fulfill({ json: user });
             break;
-          case 'POST /auth/v1/factors/primary/challenge':
-            if (!signedIn) break;
-            challenged = true;
-            return route.fulfill({ json: { id: 'challenge' } });
-          case 'POST /auth/v1/factors/primary/verify': {
-            const body = request.postDataJSON();
-            if (!challenged || body.challenge_id !== 'challenge') break;
-            challenged = false;
-            if (body.code !== code) return reject('code');
-            const verified = session(true);
-            bearer = 'Bearer ' + verified.access_token;
-            return route.fulfill({ json: verified });
-          }
           case 'POST /auth/v1/logout':
-            signedIn = challenged = false;
+            signedIn = false;
             return route.fulfill({ status: 204 });
         }
       }

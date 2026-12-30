@@ -19,11 +19,11 @@ export function isRetryableAuthError(error: unknown): boolean {
 }
 
 export type AuthFailureKind =
-  'invalid-credentials' | 'invalid-code' | 'rate-limited' | 'network' | 'unexpected';
+  'not-allowed' | 'cancelled' | 'rate-limited' | 'network' | 'unexpected';
 
 const MESSAGES: Record<AuthFailureKind, string> = {
-  'invalid-credentials': 'The email or the password is not correct.',
-  'invalid-code': 'The code is not valid or has expired.',
+  'not-allowed': 'This account has no access to the app.',
+  cancelled: 'The sign-in was cancelled.',
   'rate-limited': 'Too many attempts. Wait a few minutes and try again.',
   network: 'There is no connection with the server.',
   unexpected: 'Something went wrong. Try again.',
@@ -31,7 +31,7 @@ const MESSAGES: Record<AuthFailureKind, string> = {
 
 /**
  * The only error the session service throws. It carries a kind and a fixed message, never the
- * server message, a token, a code or a password.
+ * server message, a token or a code.
  */
 export class AuthFailure extends Error {
   constructor(readonly kind: AuthFailureKind) {
@@ -50,12 +50,6 @@ export function toAuthFailure(error: unknown): AuthFailure {
   if (isAuthErrorLike(error)) {
     if (error.status === 429 || error.code === 'over_request_rate_limit') {
       return new AuthFailure('rate-limited');
-    }
-    if (error.code === 'invalid_credentials') {
-      return new AuthFailure('invalid-credentials');
-    }
-    if (error.code === 'mfa_verification_failed' || error.code === 'mfa_challenge_expired') {
-      return new AuthFailure('invalid-code');
     }
   }
   return new AuthFailure('unexpected');

@@ -14,7 +14,7 @@ export const AUTH_ROUTES = new InjectionToken<AuthRoutes>('AUTH_ROUTES', {
   factory: () => ({ signIn: '/acceso', home: '/' }),
 });
 
-/** Lets through only a session that can read data: aal2 with a TOTP from the last 30 days. */
+/** Lets through only a session that can read data: signed in with Google in the last 30 days. */
 export const requireReady: CanActivateFn = () => {
   const router = inject(Router);
   const routes = inject(AUTH_ROUTES);
@@ -25,7 +25,7 @@ export const requireReady: CanActivateFn = () => {
   );
 };
 
-/** For the sign-in screen: a ready session goes home; any other state may sign in or verify TOTP. */
+/** For the sign-in screen: a ready session goes home; any other state may sign in. */
 export const requireNotReady: CanActivateFn = () => {
   const router = inject(Router);
   const routes = inject(AUTH_ROUTES);

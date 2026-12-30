@@ -30,7 +30,7 @@ select is_empty(
      and not exists (select 1 from pg_class c where c.oid = rel.oid and c.relrowsecurity and c.relforcerowsecurity) $$,
   'every table in public and private has RLS enabled and forced');
 select is((select count(*)::int from pg_policies where policyname like '%\_require\_mfa'), 15,
-  'the restrictive MFA policy (aal2 + TOTP under 30 days) exists on the 13 tables, the history and the operation ledger');
+  'the restrictive access policy (aal2 + TOTP or OAuth sign-in, under 30 days) exists on the 13 tables, the history and the operation ledger');
 select is_empty(
   $$ select tablename from pg_policies where policyname like '%\_require\_mfa' and permissive <> 'RESTRICTIVE' $$,
   'every MFA policy is restrictive');

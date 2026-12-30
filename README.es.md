@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** es una PWA personal y privada para registrar un tratamiento de cinco meses con Mounjaro (tirzepatida) junto con el bienestar diario, las medidas corporales, los pesajes del gimnasio y las fotos de progreso. Es **solo una herramienta de seguimiento**: nunca recomienda dosis, no cambia pautas ni sustituye al médico.
 
-Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y Storage privado en Irlanda), con cada tabla protegida por **Row Level Security** y una política de segundo factor (`aal2`), alojamiento estático en **Cloudflare Pages** y pequeños jobs en **Python** para copias cifradas e importaciones.
+Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con acceso de Google y Storage privado en Irlanda), con cada tabla protegida por **Row Level Security** y una política que exige haber entrado con Google en los últimos 30 días, alojamiento estático en **Cloudflare Pages** y pequeños jobs en **Python** para copias cifradas e importaciones.
 
 <br/>
 
@@ -47,7 +47,7 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 | Base del frontend | 🧪 App Angular con la base visual, navegación adaptable, pantallas de acceso, y las pantallas de Inicio, del diario (semana y mes), del tratamiento, de peso y de medidas. Las inyecciones, la pauta, las fechas previstas, los pesajes, las medidas y el diario se guardan con el motor de sincronización, probado solo con datos inventados; cuando uno de ellos tiene dos versiones, una pantalla las compara y permite elegir. Cada apartado del diario se guarda solo. Se puede instalar y abre sin conexión. Al cerrar sesión intenta enviar lo pendiente, enseña lo que queda y solo lo borra tras una confirmación explícita. Sin gráficas ni publicación ([#6](../../issues/6)) |
 | Privacy guard (archivos + secretos) | ✅ Hecho |
 | Base de datos, RLS y políticas `aal2` | ✅ Esquema de la entrega 1 aplicado al proyecto real (23 dic 2026), probado en `supabase/` con datos sintéticos. Aún sin datos reales: antes van el resto de pruebas de seguridad ([#3](../../issues/3), [#5](../../issues/5)) |
-| Acceso con dos factores TOTP | 🧪 Lógica de sesión, pantallas de acceso y rutas protegidas, probadas solo con datos sintéticos. Sin probar contra el proyecto real. Todavía sin bloqueo local ni gestión de códigos ([#4](../../issues/4)) |
+| Acceso con Google | 🧪 Lógica de sesión, pantalla de acceso y rutas protegidas, probadas solo con datos sintéticos. Todavía sin activar en el proyecto real. Aún sin bloqueo local ([#4](../../issues/4)) |
 | Puerta de seguridad | 📋 Planificado ([#5](../../issues/5)) |
 | Funcionalidades del MVP en dos entregas (1 y 20 de enero) | 📋 Planificado ([alcance](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
@@ -63,7 +63,7 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Diario de bienestar:** ocho apartados plegables, días parciales, guardado automático y cola sin conexión.
 * <img src="https://api.iconify.design/ph/ruler-fill.svg?color=%235B9BD5&height=18" height="16"> **Seguimiento corporal:** medidas independientes por zona y lecturas de bioimpedancia del gimnasio mostradas como estimaciones.
 * <img src="https://api.iconify.design/ph/camera-fill.svg?color=%232FB5AE&height=18" height="16"> **Fotos de progreso privadas:** bucket privado, URLs firmadas de corta duración, nunca en caché.
-* <img src="https://api.iconify.design/ph/shield-check-fill.svg?color=%23E0A63B&height=18" height="16"> **Seguridad primero:** dos factores TOTP, RLS + `aal2` en todas las tablas y puerta de seguridad automatizada antes de cualquier dato real.
+* <img src="https://api.iconify.design/ph/shield-check-fill.svg?color=%23E0A63B&height=18" height="16"> **Seguridad primero:** acceso con Google, RLS y límite de 30 días por acceso en todas las tablas y puerta de seguridad automatizada antes de cualquier dato real.
 
 <br/>
 
@@ -83,7 +83,7 @@ Diseñada como PWA en **Angular** sobre **Supabase** (Postgres, Auth con TOTP y 
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
 | <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Base de datos** | Supabase Postgres (Irlanda, eu-west-1) · RLS · políticas restrictivas `aal2` |
-| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + contraseña · TOTP (dos factores) |
+| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · acceso con Google (OAuth con PKCE) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Almacenamiento** | Supabase Storage · bucket privado · URLs firmadas |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (copias cifradas, importaciones) |
 | <img src="https://api.iconify.design/ph/rocket-launch-fill.svg?color=%23FF6FA8&height=18" height="16"> **Deploy** | Cloudflare Pages |

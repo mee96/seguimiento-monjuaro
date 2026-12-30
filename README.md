@@ -32,7 +32,7 @@
 
 **Seguimiento Mounjaro** is a personal, private PWA to log a five-month treatment with Mounjaro (tirzepatide) together with daily wellbeing, body measurements, gym-scale readings and progress photos. It is a **tracking tool only**: it never recommends doses, changes schedules or replaces medical advice.
 
-Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP and private Storage in Ireland), with every table protected by **Row Level Security** and a second-factor (`aal2`) policy, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
+Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with Google sign-in and private Storage in Ireland), with every table protected by **Row Level Security** and a policy that asks for a Google sign-in from the last 30 days, static hosting on **Cloudflare Pages** and small **Python** jobs for encrypted backups and imports.
 
 <br/>
 
@@ -47,7 +47,7 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 | Frontend base | 🧪 Angular app with the visual base, responsive navigation, sign-in screens, and the home, diary (week and month), treatment, weight and tape measurement screens. Injections, prescriptions, planned dates, weigh-ins, tape measurements and the diary are saved through the sync engine, tested only with invented data; when one of them has two versions, a screen compares both and lets the user choose. Each diary section saves itself. Installable, and opens without a connection. Signing out first tries to send what is pending, lists what is left, and deletes it only after an explicit confirmation. No charts or public release yet ([#6](../../issues/6)) |
 | Privacy guard (files + secrets) | ✅ Done |
 | Database, RLS and `aal2` policies | ✅ Delivery 1 schema applied to the real project (23 Dec 2026), tested in `supabase/` with synthetic data. No real data yet: the remaining security checks come first ([#3](../../issues/3), [#5](../../issues/5)) |
-| Auth with two TOTP factors | 🧪 Session logic, sign-in screens and protected routes, tested with synthetic data only. Not tested against the real project. No local lock or code management yet ([#4](../../issues/4)) |
+| Sign-in with Google | 🧪 Session logic, sign-in screen and protected routes, tested with synthetic data only. Not yet enabled in the real project. No local lock yet ([#4](../../issues/4)) |
 | Security gate | 📋 Planned ([#5](../../issues/5)) |
 | MVP features in two deliveries (1 and 20 January) | 📋 Planned ([scope](docs/MVP_SCOPE.md), [#7](../../issues/7)–[#10](../../issues/10), [#18](../../issues/18)) |
 
@@ -63,7 +63,7 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 * <img src="https://api.iconify.design/ph/notebook-fill.svg?color=%23B372CF&height=18" height="16"> **Daily wellbeing diary:** eight collapsible sections, partial days, autosave and offline queue.
 * <img src="https://api.iconify.design/ph/ruler-fill.svg?color=%235B9BD5&height=18" height="16"> **Body tracking:** independent measurements per zone and gym bioimpedance readings shown as estimates.
 * <img src="https://api.iconify.design/ph/camera-fill.svg?color=%232FB5AE&height=18" height="16"> **Private progress photos:** private bucket, short-lived signed URLs, never cached.
-* <img src="https://api.iconify.design/ph/shield-check-fill.svg?color=%23E0A63B&height=18" height="16"> **Security first:** two TOTP factors, RLS + `aal2` on every table, automated security gate before any real data.
+* <img src="https://api.iconify.design/ph/shield-check-fill.svg?color=%23E0A63B&height=18" height="16"> **Security first:** Google sign-in, RLS and a 30-day sign-in limit on every table, automated security gate before any real data.
 
 <br/>
 
@@ -83,7 +83,7 @@ Designed as an **Angular** PWA on top of **Supabase** (Postgres, Auth with TOTP 
 | :--- | :--- |
 | <img src="https://api.iconify.design/ph/desktop-tower-fill.svg?color=%23FF6FA8&height=18" height="16"> **Frontend** | Angular · standalone components · signals · PWA |
 | <img src="https://api.iconify.design/ph/database-fill.svg?color=%235B9BD5&height=18" height="16"> **Database** | Supabase Postgres (Ireland, eu-west-1) · RLS · restrictive `aal2` policies |
-| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · email + password · TOTP (two factors) |
+| <img src="https://api.iconify.design/ph/key-fill.svg?color=%232FB5AE&height=18" height="16"> **Auth** | Supabase Auth · Google sign-in (OAuth with PKCE) |
 | <img src="https://api.iconify.design/ph/image-fill.svg?color=%23B372CF&height=18" height="16"> **Storage** | Supabase Storage · private bucket · signed URLs |
 | <img src="https://api.iconify.design/ph/cpu-fill.svg?color=%23E0A63B&height=18" height="16"> **Jobs** | Python · GitHub Actions (encrypted backups, imports) |
 | <img src="https://api.iconify.design/ph/rocket-launch-fill.svg?color=%23FF6FA8&height=18" height="16"> **Deploy** | Cloudflare Pages |
