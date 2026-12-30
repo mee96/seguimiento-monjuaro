@@ -76,6 +76,9 @@ export interface SignOutHold {
 /** How long a tab waits before trying again when another tab is sending. */
 export const LOCK_RETRY_MS = 2000;
 
+/** How many rows keep the version steps this device made (see rememberOwnStep). */
+const OWN_STEP_ROWS = 200;
+
 /** After a 401, the session is refreshed at most once per entry in this time, in any tab. */
 export const REFRESH_WINDOW_MS = 10 * 60_000;
 
@@ -188,6 +191,8 @@ export class SyncEngine {
   private signOut: { token: string; release: () => void } | null = null;
   /** beginSignOut and cancelSignOut run one at a time, in the order they were called. */
   private signOutChain: Promise<unknown> = Promise.resolve();
+  /** Version steps this device made, by row: from version → to version. */
+  private readonly ownSteps = new Map<string, Map<number, number>>();
   /** A write about the entry just sent was refused by the store (another tab, sign-out). */
   private refused = false;
   private running: Promise<void> | null = null;
@@ -758,6 +763,11 @@ export class SyncEngine {
       await this.sendInsert(entry);
       return;
     }
+    const current = await this.withOwnSteps(entry);
+    if (!current) {
+      return;
+    }
+    entry = current;
     const base = entry.baseVersion ?? 1;
     const result =
       entry.kind === 'save'
@@ -1049,6 +1059,7 @@ export class SyncEngine {
   }
 
   private async rebase(table: SyncTable, rowId: string, version: number): Promise<void> {
+    this.rememberOwnStep(table, rowId, version);
     for (const other of this.entries) {
       if (
         other.state === 'pending' &&
@@ -1060,6 +1071,50 @@ export class SyncEngine {
         await this.update(other, { baseVersion: version });
       }
     }
+  }
+
+  /**
+   * Remembers that this device moved the row from version - 1 to version. An entry made on
+   * version - 1 that was not in the list when the step was confirmed (still being stored, or
+   * stored by another tab) is moved on before it is sent. Only steps of this device are kept:
+   * a version reached through another device's change never moves an entry.
+   */
+  private rememberOwnStep(table: SyncTable, rowId: string, version: number): void {
+    const key = `${table}/${rowId}`;
+    const steps = this.ownSteps.get(key) ?? new Map<number, number>();
+    steps.set(version - 1, version);
+    // Most recent rows last; the oldest are forgotten so the map stays small.
+    this.ownSteps.delete(key);
+    this.ownSteps.set(key, steps);
+    while (this.ownSteps.size > OWN_STEP_ROWS) {
+      const oldest = this.ownSteps.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.ownSteps.delete(oldest);
+    }
+  }
+
+  /**
+   * The entry on the version its own steps lead to, stored before it is sent. Null when another
+   * tab changed it meanwhile: it is read again and sent later.
+   */
+  private async withOwnSteps(entry: OutboxEntry): Promise<OutboxEntry | null> {
+    const steps = this.ownSteps.get(`${entry.table}/${entry.rowId}`);
+    if (!steps || entry.kind === 'insert' || entry.baseVersion === null) {
+      return entry;
+    }
+    let base = entry.baseVersion;
+    for (let next = steps.get(base); next !== undefined; next = steps.get(base)) {
+      base = next;
+    }
+    if (base === entry.baseVersion) {
+      return entry;
+    }
+    if (!(await this.update(entry, { baseVersion: base }))) {
+      return null;
+    }
+    return this.entries.find((e) => e.opId === entry.opId) ?? null;
   }
 
   private async toConflict(
