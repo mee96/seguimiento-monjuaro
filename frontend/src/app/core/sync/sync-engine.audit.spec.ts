@@ -1123,3 +1123,93 @@ describe('SyncEngine, keeping the server version when the server moved on', () =
     expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 4, version: 3 });
   });
 });
+
+describe('SyncEngine, own steps for changes stored while another is confirmed', () => {
+  /** A store whose next add waits until release() is called. */
+  function slowAdds() {
+    const state = { slow: false, release: deferred<void>() };
+    const wrap = (inner: OutboxStore): OutboxStore => ({
+      userId: inner.userId,
+      list: () => inner.list(),
+      commit: (w) => inner.commit(w),
+      add: async (e) => {
+        if (state.slow) {
+          state.slow = false;
+          await state.release.promise;
+        }
+        return inner.add(e);
+      },
+      addSigningOut: (t) => inner.addSigningOut(t),
+      removeSigningOut: (t) => inner.removeSigningOut(t),
+      signingOutTokens: () => inner.signingOutTokens(),
+      clearForSignOut: (t) => inner.clearForSignOut(t),
+      close: () => inner.close(),
+    });
+    return { state, wrap };
+  }
+
+  it('a second save of the same row, still being stored, follows the first one', async () => {
+    const server = new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1 });
+    const adds = slowAdds();
+    const { engine } = await setup({ server, store: adds.wrap });
+    await engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    adds.state.slow = true;
+    const second = engine.enqueueSave('diary_day', DAY, 1, { energy: 2 });
+    await engine.flush(); // the first is confirmed: v2
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 4, version: 2 });
+    adds.state.release.resolve();
+    await second;
+    await engine.flush();
+    expect(engine.conflicts()).toEqual([]);
+    expect(engine.pendingSummary()).toEqual([]);
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 4, energy: 2, version: 3 });
+  });
+
+  it('a save of the day, still being stored while a section is inserted, follows the section', async () => {
+    const server = new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1 });
+    const adds = slowAdds();
+    const { engine } = await setup({ server, store: adds.wrap });
+    await engine.enqueueInsert('diary_section', { id: SECTION, day_id: DAY, section: 'pain' });
+    adds.state.slow = true;
+    const save = engine.enqueueSave('diary_day', DAY, 1, { mood: 5 });
+    await engine.flush(); // the section bumps the day to v2
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ version: 2 });
+    adds.state.release.resolve();
+    await save;
+    await engine.flush();
+    expect(engine.conflicts()).toEqual([]);
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 5, version: 3 });
+  });
+
+  it('a save stored by another tab after this tab confirmed its own follows that step', async () => {
+    const factory = memoryOutboxFactory();
+    const server = new FakeServer();
+    server.seed('diary_day', { ...day(), mood: 1 });
+    const tabA = await setup({ factory, server });
+    await tabA.engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+    await tabA.engine.flush(); // v2, made by this device
+    // Tab B, whose form still shows v1, stores a change but does not send (no recent TOTP).
+    const tabB = await setup({ factory, server, ids: 'b', gate: async () => 'needs-totp' });
+    await tabB.engine.enqueueSave('diary_day', DAY, 1, { energy: 2 });
+    await tabA.engine.flush();
+    expect(tabA.engine.conflicts()).toEqual([]);
+    expect(server.rows('diary_day').get(DAY)).toMatchObject({ mood: 4, energy: 2, version: 3 });
+  });
+
+  it("never moves a change past another device's version", async () => {
+    for (const base of [1, 2]) {
+      const server = new FakeServer();
+      server.seed('diary_day', { ...day(), mood: 1 });
+      const { engine } = await setup({ server });
+      await engine.enqueueSave('diary_day', DAY, 1, { mood: 4 });
+      await engine.flush(); // own step 1 → 2
+      server.touch('diary_day', DAY, { mood: 3 }); // another device: v3
+      await engine.enqueueSave('diary_day', DAY, base, { energy: 2 });
+      await engine.flush();
+      expect(engine.conflicts()).toMatchObject([{ server: { mood: 3, version: 3 } }]);
+      expect(server.rows('diary_day').get(DAY)?.['energy']).toBeUndefined();
+    }
+  });
+});
