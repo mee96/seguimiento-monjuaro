@@ -40,7 +40,13 @@ on phones and tablets and a side rail from 1024 px. Diary and measurements still
   keep the form open and retry to resume at the first unfinished operation.
   Replacing a prescription queues any selected cancellations, shortens the
   previous range if needed and makes the insert depend on that change.
-- Use invented data only until sign-out with pending changes is implemented.
+- Inicio and Acceso share the sign-out flow. A ready session first gives
+  pending sends up to ten seconds. The outbox then pauses and reads the final
+  list, including rejected changes and conflicts. The dialog shows only
+  record types, timestamps and status. Stay signed in, retry delivery, open
+  the version chooser for conflicts or type BORRAR to discard the entire
+  list. An unreadable queue keeps the session open. After deletion, retrying
+  a failed local sign-out does not repeat the deletion.
 - `src/app/shared/month-grid.ts` renders selectable days with caller-provided
   labels and marks. It switches to a list when space is limited.
 

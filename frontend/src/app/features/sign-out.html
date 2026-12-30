@@ -1,0 +1,69 @@
+@if (failure(); as reason) {
+  <p role="alert">{{ errors[reason] }}</p>
+  <button type="button" class="secondary" (click)="run('retry')">Reintentar</button>
+  <button type="button" (click)="run('stay')">Seguir con la sesión abierta</button>
+} @else {
+  <button type="button" class="secondary" [disabled]="busy()" (click)="run('start')">
+    @if (busy()) {
+      Cerrando sesión…
+    } @else {
+      <ng-content />
+    }
+  </button>
+}
+<dialog #dialog aria-labelledby="pending-title" (cancel)="$event.preventDefault(); run('stay')">
+  <h2 tabindex="-1" #heading id="pending-title">
+    @if (items.length === 1) {
+      Hay 1 cambio sin enviar
+    } @else {
+      Hay {{ items.length }} cambios sin enviar
+    }
+  </h2>
+  @if (changed) {
+    <p role="alert">La lista ha cambiado. Revísala otra vez.</p>
+  }
+  <p>Solo están en este dispositivo. Si cierras la sesión, se borrarán y no se podrán recuperar.</p>
+  <ul>
+    @for (item of items; track $index) {
+      <li>
+        <strong>{{ item.name }}</strong> · {{ item.when }}<br />{{ item.state }}
+      </li>
+    }
+  </ul>
+  <button type="button" [disabled]="busy()" (click)="run('stay')">
+    Seguir con la sesión abierta
+  </button>
+  @if (!confirming()) {
+    <button type="button" class="secondary" [disabled]="busy()" (click)="run('send')">
+      Reintentar el envío
+    </button>
+    @if (conflicts) {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="run('choose')">
+        Elegir versión
+      </button>
+    }
+    <button type="button" class="secondary" [disabled]="busy()" (click)="confirm()">
+      Borrar los cambios y cerrar sesión
+    </button>
+  } @else {
+    <label for="confirm-delete">Escribe BORRAR para confirmar</label>
+    <input
+      id="confirm-delete"
+      #word
+      autocomplete="off"
+      [disabled]="busy()"
+      (input)="matches.set(word.value.trim().toUpperCase() === 'BORRAR')"
+    />
+    <button
+      type="button"
+      class="secondary"
+      [disabled]="busy() || !matches()"
+      (click)="run('delete')"
+    >
+      Borrar los cambios y cerrar sesión
+    </button>
+  }
+  @if (busy()) {
+    <p role="status">Cerrando sesión…</p>
+  }
+</dialog>
