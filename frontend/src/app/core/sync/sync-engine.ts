@@ -578,8 +578,14 @@ export class SyncEngine {
       if (!(await this.deps.store.clearForSignOut(this.signOut?.token ?? null))) {
         throw new SyncError('not-signing-out');
       }
-      await this.reload();
+      // The store is empty now: nothing is read again, so a failed read cannot make a
+      // confirmed deletion look like one that did not happen.
+      const tables = new Set(this.entries.map((e) => e.table));
+      this.entries = [];
       this.emit();
+      for (const table of tables) {
+        this.entryChanged(table);
+      }
     });
   }
 

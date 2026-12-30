@@ -781,6 +781,36 @@ describe('SyncEngine, discarding a refused change and finishing sign-out', () =>
     expect(other.engine.state().pending).toBe(1);
   });
 
+  it('with discard, a deletion that was made is not reported as failed when a read fails', async () => {
+    const factory = memoryOutboxFactory();
+    let failList = false;
+    const tab = await setup({
+      factory,
+      gate: async () => 'needs-totp',
+      store: (inner) => ({
+        userId: inner.userId,
+        list: () => (failList ? Promise.reject(new Error('IndexedDB closed')) : inner.list()),
+        commit: (w) => inner.commit(w),
+        add: (e) => inner.add(e),
+        addSigningOut: (t) => inner.addSigningOut(t),
+        removeSigningOut: (t) => inner.removeSigningOut(t),
+        signingOutTokens: () => inner.signingOutTokens(),
+        clearForSignOut: (t) => inner.clearForSignOut(t),
+        close: () => inner.close(),
+      }),
+    });
+    await tab.engine.enqueueInsert('diary_day', day());
+    const changed: string[] = [];
+    tab.engine.onEntriesChanged((t) => changed.push(t));
+    await tab.engine.beginSignOut();
+    failList = true;
+    await tab.engine.finishSignOut({ discard: true });
+    expect(factory.data.get(USER)?.rows.size).toBe(0);
+    expect(tab.engine.pendingSummary()).toEqual([]);
+    expect(tab.engine.state().pending).toBe(0);
+    expect(changed).toContain('diary_day');
+  });
+
   it('without discard, keeps her changes for the next sign-in', async () => {
     const factory = memoryOutboxFactory();
     const tab = await setup({ factory, gate: async () => 'needs-totp' });
