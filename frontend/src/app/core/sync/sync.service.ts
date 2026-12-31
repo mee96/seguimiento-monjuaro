@@ -29,7 +29,10 @@ export const OUTBOX_STORE_FACTORY = new InjectionToken<OutboxStoreFactory>('OUTB
 
 export const SYNC_TRANSPORT = new InjectionToken<SyncTransport>('SYNC_TRANSPORT', {
   providedIn: 'root',
-  factory: () => new SupabaseTransport(inject(SUPABASE_CLIENT)),
+  factory: () => {
+    const session = inject(SessionService);
+    return new SupabaseTransport(inject(SUPABASE_CLIENT), () => session.credentials());
+  },
 });
 
 /** Milliseconds since the epoch. A token so tests can move the clock. */
@@ -113,7 +116,7 @@ function toGate(state: SessionState): GateResult | null {
 
 /**
  * The screens' entry point to saving data (P8, 7.1 to 7.3). Opens the outbox of the signed-in
- * user, sends it while the session is aal2 with a recent TOTP, and keeps it otherwise. It never
+ * user, sends it while the session is ready, and keeps it otherwise. It never
  * deletes the outbox: that is the sign-out protocol's job, after her explicit choice (P7).
  */
 @Injectable({ providedIn: 'root' })
@@ -154,7 +157,7 @@ export class SyncService implements OnDestroy {
   private readonly gate: SyncGate = {
     check: async () =>
       toGate(this.session.state) ?? toGate(await this.session.refresh()) ?? 'needs-sign-in',
-    refresh: async () => toGate(await this.session.refresh()) ?? 'needs-sign-in',
+    refresh: async () => toGate(await this.session.recheck()) ?? 'needs-sign-in',
   };
 
   private readonly onOnline = () =>

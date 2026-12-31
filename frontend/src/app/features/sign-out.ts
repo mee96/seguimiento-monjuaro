@@ -3,7 +3,6 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  Injectable,
   inject,
   signal,
   viewChild,
@@ -12,11 +11,6 @@ import { Router } from '@angular/router';
 import { SessionService } from '../core/auth/session.service';
 import { SyncService } from '../core/sync/sync.service';
 import { SyncError, SyncTable } from '../core/sync/sync-types';
-
-@Injectable({ providedIn: 'root' })
-export class SignOutNotice {
-  readonly offline = signal(false);
-}
 
 const names: Record<SyncTable, string> = {
   profile: 'Perfil',
@@ -56,7 +50,6 @@ type Action = 'start' | 'send' | 'stay' | 'choose' | 'delete' | 'retry';
 export class SignOut {
   private readonly session = inject(SessionService);
   private readonly sync = inject(SyncService);
-  private readonly notice = inject(SignOutNotice);
   private readonly router = inject(Router);
   private readonly destroy = inject(DestroyRef);
   private readonly detector = inject(ChangeDetectorRef);
@@ -142,9 +135,8 @@ export class SignOut {
 
   private async signOutLocal(deleted: boolean) {
     try {
-      const result = await this.session.signOutLocal();
+      await this.session.signOutLocal();
       this.holding = false;
-      this.notice.offline.set(!result.serverSignedOut);
       this.closeDialog();
     } catch (error) {
       await this.fail(deleted ? 'deleted' : 'local', error);

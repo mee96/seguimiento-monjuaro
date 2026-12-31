@@ -873,13 +873,6 @@ describe('SupabaseTransport, audit regressions', () => {
     const fake = {
       from: () => builder,
       rpc: () => builder,
-      auth: {
-        getSession: async () => ({
-          data: {
-            session: session ? { user: { id: session.userId }, access_token: session.token } : null,
-          },
-        }),
-      },
     };
     return {
       filters,
@@ -889,6 +882,11 @@ describe('SupabaseTransport, audit regressions', () => {
       limits,
       requests: () => requests,
       load: async () => fake as unknown as SupabaseClient,
+      transport: () =>
+        new SupabaseTransport(
+          async () => fake as unknown as SupabaseClient,
+          async () => session,
+        ),
     };
   }
 
@@ -897,9 +895,9 @@ describe('SupabaseTransport, audit regressions', () => {
       { id: 'a', day_id: DAY, category: 'digestive', kind: 'nausea' },
       { id: 'b', day_id: DAY, category: 'digestive', kind: 'heartburn' },
     ];
-    const { filters, load } = client({ data: rows, error: null, status: 200 });
-    const transport = new SupabaseTransport(load);
-    const found = await transport.readByKey('diary_symptom', {
+    const { filters, transport } = client({ data: rows, error: null, status: 200 });
+
+    const found = await transport().readByKey('diary_symptom', {
       day_id: DAY,
       category: 'digestive',
       kind: 'heartburn',
@@ -909,12 +907,12 @@ describe('SupabaseTransport, audit regressions', () => {
   });
 
   it('S-15: drops the server message, keeping only whether the id was deleted', async () => {
-    const { load } = client({
+    const { transport } = client({
       data: null,
       error: { code: '23505', message: 'id belongs to a deleted row: 78.4' },
       status: 409,
     });
-    const result = await new SupabaseTransport(load).insert('diary_day', day());
+    const result = await transport().insert('diary_day', day());
     expect(result).toEqual({
       ok: false,
       error: { httpStatus: 409, code: '23505', deletedId: true },
@@ -923,16 +921,14 @@ describe('SupabaseTransport, audit regressions', () => {
   });
   it('S-03: sends with the token of the session it checked, and only as the owner', async () => {
     const own = client({ data: [day()], error: null, status: 201 });
-    await new SupabaseTransport(own.load).forOwner(USER).insert('diary_day', day());
+    await own.transport().forOwner(USER).insert('diary_day', day());
     expect(own.headers).toEqual(['Authorization: Bearer token-a']);
 
     const other = client(
       { data: [day()], error: null, status: 201 },
       { userId: OTHER, token: 'b' },
     );
-    const result = await new SupabaseTransport(other.load)
-      .forOwner(USER)
-      .insert('diary_day', day());
+    const result = await other.transport().forOwner(USER).insert('diary_day', day());
     expect(result).toEqual({ ok: false, error: { httpStatus: 401, code: 'wrong-user' } });
     expect(other.requests()).toBe(0);
   });
@@ -944,7 +940,7 @@ describe('SupabaseTransport, audit regressions', () => {
       error: null,
       status: 200,
     });
-    const transport = new SupabaseTransport(history.load);
+    const transport = history.transport();
     expect(await transport.readInsertedRow('diary_day', DAY)).toEqual({
       ok: true,
       value: inserted,
@@ -964,14 +960,14 @@ describe('SupabaseTransport, audit regressions', () => {
       [{ ...valid, old_row: null }],
       { ...valid },
     ]) {
-      const { load } = client({ data, error: null, status: 200 });
-      expect(await new SupabaseTransport(load).readInsertedRow('diary_day', DAY)).toEqual({
+      const { transport } = client({ data, error: null, status: 200 });
+      expect(await transport().readInsertedRow('diary_day', DAY)).toEqual({
         ok: false,
         error: { httpStatus: 200, code: 'malformed-response' },
       });
     }
     const empty = client({ data: [], error: null, status: 200 });
-    expect(await new SupabaseTransport(empty.load).readInsertedRow('diary_day', DAY)).toEqual({
+    expect(await empty.transport().readInsertedRow('diary_day', DAY)).toEqual({
       ok: true,
       value: null,
     });
@@ -984,7 +980,7 @@ describe('SupabaseTransport, audit regressions', () => {
       { data: full, error: null, status: 200 },
       { data: [last], error: null, status: 200 },
     ]);
-    const transport = new SupabaseTransport(pages.load);
+    const transport = pages.transport();
     expect(await transport.readByKey('diary_day', { local_date: '2027-01-04' })).toEqual({
       ok: true,
       value: last,

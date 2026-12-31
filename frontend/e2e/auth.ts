@@ -1,43 +1,23 @@
+import { createHash } from 'node:crypto';
 import { test as base, expect } from '@playwright/test';
 
-export const email = 'prueba@example.invalid';
-export const password = 'invented-password';
-export const code = '123456';
-const user = {
-  id: '00000000-0000-4000-8000-000000000001',
-  email,
-  factors: ['primary', 'backup'].map((id) => ({
-    id,
-    factor_type: 'totp',
-    status: 'verified',
-    friendly_name: id,
-  })),
-};
+const account = '00000000-0000-4000-8000-000000000001';
+const user = { localId: 'firebase-uid', email: 'prueba@example.invalid', displayName: 'Persona' };
+const FIREBASE = 'https://identitytoolkit.googleapis.com/v1/';
 function encode(data: object) {
   return Buffer.from(JSON.stringify(data)).toString('base64url');
 }
-function session(verified: boolean) {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const claims = {
-    sub: user.id,
-    exp: timestamp + 3600,
-    aal: verified ? 'aal2' : 'aal1',
-    amr: [{ method: verified ? 'totp' : 'password', timestamp }],
-  };
-  return {
-    user,
-    token_type: 'bearer',
-    expires_in: 3600,
-    refresh_token: 'fake-refresh',
-    access_token: [
-      encode({ alg: 'HS256', typ: 'JWT' }),
-      encode(claims),
-      encode({ fake: true }),
-    ].join('.'),
-  };
+function session() {
+  const iat = Math.floor(Date.now() / 1000);
+  const idToken = [
+    encode({ alg: 'HS256', typ: 'JWT' }),
+    encode({ sub: user.localId, iat, exp: iat + 3600 }),
+    encode({ fake: true }),
+  ].join('.');
+  return { ...user, idToken, refreshToken: 'fake-refresh', expiresIn: '3600' };
 }
 
-export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'code' | null }>({
+export const test = base.extend<{ conflict: boolean; rejection: 'account' | 'token' | null }>({
   rejection: null,
   conflict: false,
   page: async ({ page, context, baseURL, rejection, conflict }, use) => {
@@ -148,7 +128,8 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
       ],
     };
     let signedIn = false;
-    let challenged = false;
+    let known = false;
+    let sentNonce = '';
     let bearer = '';
     context.on('weberror', (error) => errors.push(String(error.error())));
     context.on('console', (message) => {
@@ -174,12 +155,6 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin === baseURL) return route.continue();
-      function reject(kind: 'password' | 'code') {
-        if (rejection === kind) rejected.add(url.href);
-        else errors.push('Unexpected rejection: ' + kind);
-        const errorCode = kind === 'password' ? 'invalid_credentials' : 'mfa_verification_failed';
-        return route.fulfill({ status: 400, json: { error_code: errorCode, msg: errorCode } });
-      }
       if (url.origin === 'https://example.invalid') {
         if (
           signedIn &&
@@ -218,32 +193,88 @@ export const test = base.extend<{ conflict: boolean; rejection: 'password' | 'co
           tables[table].push(row);
           return route.fulfill({ status: 201, json: [row] });
         }
-        switch (request.method() + ' ' + url.pathname) {
-          case 'POST /auth/v1/token': {
-            const body = request.postDataJSON();
-            if (body.email !== email || body.password !== password) return reject('password');
-            signedIn = true;
-            return route.fulfill({ json: session(false) });
-          }
-          case 'GET /auth/v1/user':
-            if (signedIn) return route.fulfill({ json: user });
-            break;
-          case 'POST /auth/v1/factors/primary/challenge':
-            if (!signedIn) break;
-            challenged = true;
-            return route.fulfill({ json: { id: 'challenge' } });
-          case 'POST /auth/v1/factors/primary/verify': {
-            const body = request.postDataJSON();
-            if (!challenged || body.challenge_id !== 'challenge') break;
-            challenged = false;
-            if (body.code !== code) return reject('code');
-            const verified = session(true);
-            bearer = 'Bearer ' + verified.access_token;
-            return route.fulfill({ json: verified });
-          }
-          case 'POST /auth/v1/logout':
-            signedIn = challenged = false;
+        const own = request.headers()['authorization'] === bearer;
+        if (request.method() === 'POST' && bearer && own) {
+          if (url.pathname === '/rest/v1/rpc/open_account') return route.fulfill({ json: account });
+          if (url.pathname === '/rest/v1/rpc/delete_account') {
+            for (const table of Object.keys(tables)) tables[table] = [];
             return route.fulfill({ status: 204 });
+          }
+        }
+      }
+      // The page Google would show. It sends the browser back as Google does. A script does it
+      // because WebKit cannot fulfil a request with a redirect.
+      if (url.origin + url.pathname === 'https://accounts.google.com/o/oauth2/v2/auth') {
+        const query = url.searchParams;
+        sentNonce = query.get('nonce') ?? '';
+        if (
+          query.get('response_type') === 'id_token' &&
+          query.get('redirect_uri') === baseURL + '/acceso' &&
+          sentNonce
+        ) {
+          const answer = new URLSearchParams({ state: query.get('state') ?? '' });
+          if (rejection === 'account') answer.set('error', 'access_denied');
+          else answer.set('id_token', 'google-token');
+          const target = JSON.stringify(baseURL + '/acceso#' + answer);
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><script>location.replace(' + target + ')</script>',
+          });
+        }
+      }
+      if (url.href.startsWith(FIREBASE)) {
+        // The browser asks first whether this site may call another one.
+        const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        const refuse = (message: string) => {
+          rejected.add(url.href);
+          return route.fulfill({
+            status: 400,
+            headers,
+            json: { error: { code: 400, message, errors: [] } },
+          });
+        };
+        const open = () => {
+          signedIn = true;
+          const opened = session();
+          bearer = 'Bearer ' + opened.idToken;
+          return route.fulfill({ headers, json: opened });
+        };
+        const body = request.postDataJSON();
+        switch (url.pathname.split(':').pop()) {
+          case 'signInWithPassword':
+            if (body.email === user.email && body.password === 'Synthetic-1') return open();
+            return refuse('INVALID_LOGIN_CREDENTIALS');
+          case 'signUp':
+            if (known) return refuse('EMAIL_EXISTS');
+            known = true;
+            return open();
+          case 'signInWithIdp': {
+            const sent = new URLSearchParams(body.postBody);
+            const nonce = createHash('sha256').update(sent.get('nonce') ?? '');
+            if (rejection === 'token') return refuse('INVALID_IDP_RESPONSE : private text');
+            if (
+              sent.get('id_token') === 'google-token' &&
+              sent.get('providerId') === 'google.com' &&
+              nonce.digest('hex') === sentNonce
+            )
+              return open();
+            break;
+          }
+          case 'lookup': {
+            const lastLoginAt = String(Date.now());
+            return route.fulfill({
+              headers,
+              json: { users: [{ ...user, lastLoginAt, createdAt: lastLoginAt }] },
+            });
+          }
+          case 'update':
+            return route.fulfill({ headers, json: { ...user, displayName: body.displayName } });
+          case 'sendOobCode':
+            return route.fulfill({ headers, json: { email: body.email } });
+          case 'delete':
+            signedIn = false;
+            return route.fulfill({ headers, json: {} });
         }
       }
       errors.push('Unexpected request: ' + url.origin + url.pathname);

@@ -57,13 +57,6 @@
       <a routerLink="/sincronizacion/conflictos">Elegir versión</a>
     </div>
   }
-  @if (factors.hasValue() && factors.value().length === 1) {
-    <section class="card full">
-      <h2>Falta tu segundo código</h2>
-      <p>Sin él, si pierdes el primero no podrás entrar.</p>
-      <a routerLink="/acceso">Dar de alta el segundo código</a>
-    </section>
-  }
   <div class="full" aria-live="polite" aria-atomic="true" [class.sr]="!updates.available()">
     @if (updates.available()) {
       <section class="card">
@@ -185,5 +178,6 @@
       <p>Apartados registrados cada día, de {{ total }}.</p>
     }
   </section>
+  <a class="full" routerLink="/cuenta">Tu cuenta</a>
   <app-sign-out class="full">Cerrar sesión</app-sign-out>
 </div>

@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 import { SessionService, SessionState } from '../../core/auth/session.service';
-import { storeFakeSession } from '../../core/auth/testing/fake-supabase';
+import { storeFakeSession } from '../../core/auth/testing/fake-identity';
 import { MemoryStore, SESSION_STORE } from '../../core/supabase/session-storage';
 import { memoryOutboxFactory } from '../../core/sync/outbox-store';
 import { OUTBOX_STORE_FACTORY, SYNC_TRANSPORT, SYNC_NOW } from '../../core/sync/sync.service';
@@ -80,7 +80,7 @@ export function transportProviders() {
 }
 export function treatmentProviders() {
   const storage = new MemoryStore();
-  storeFakeSession(storage, { aal: 'aal2', amr: [] });
+  storeFakeSession(storage);
   const state$ = new BehaviorSubject<SessionState>('ready');
   return [
     ...transportProviders(),
@@ -93,6 +93,7 @@ export function treatmentProviders() {
           return state$.value;
         },
         refresh: async () => state$.value,
+        recheck: async () => state$.value,
       },
     },
   ];

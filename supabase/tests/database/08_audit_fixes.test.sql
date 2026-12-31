@@ -18,7 +18,7 @@ end;
 $$;
 grant execute on function pg_temp.ver(text, uuid) to authenticated, anon;
 
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select pg_temp.seed_a();
 
@@ -118,7 +118,7 @@ select is((select count(*)::int from information_schema.columns
            where table_schema = 'private' and table_name = 'sync_op' and data_type in ('jsonb', 'json', 'text')
              and column_name not in ('table_name', 'kind')), 0,
   'the ledger keeps only a hash of the changes, no second copy of the content');
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
   values ('50000000-0000-4000-8000-0000000000b3', '2026-11-05 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.3, 'bia');
@@ -132,7 +132,7 @@ select throws_ok(
 
 -- M-03: positive saves on every table and deletes on the nine allowed ------------------
 reset role;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select pg_temp.seed_user('c1', 'c2');
 create function pg_temp.first_id(tbl text)
@@ -175,22 +175,22 @@ from pg_temp.data_tables() t;
 create temp table cv as select pg_temp.ver('diary_day', '90000000-0000-4000-8000-0000000000c1') as v;
 grant select on pg_temp.cv to authenticated;
 reset role;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select is(public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') ->> 'status',
   'not_found', 'user A with the right version cannot change B''s day');
 reset role;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+select pg_temp.foreign_claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select throws_ok(
   $$ select public.delete_row('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid()) $$,
-  '42501', null, 'B with password only (aal1) and the right version cannot delete her own day, and is told so (S-01)');
+  '42501', null, 'a Supabase Auth session with B''s id and the right version cannot delete her own day, and is told so (S-01)');
 reset role;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2', 31 * 86400);
+select set_config('request.jwt.claims', '{"sub": "b0000000-0000-4000-8000-00000000000b", "role": "authenticated"}', true);
 set local role authenticated;
 select throws_ok(
   $$ select public.save_change('diary_day', '90000000-0000-4000-8000-0000000000c1', (select v from cv), gen_random_uuid(), '{"mood": 1}') $$,
-  '42501', null, 'B with a 31-day-old TOTP and the right version cannot change her own day, and is told so (S-01)');
+  '42501', null, 'B with a token without the Firebase id and the right version cannot change her own day, and is told so (S-01)');
 reset role;
 select is((select mood::int from public.diary_day where id = '90000000-0000-4000-8000-0000000000c1'), 2,
   'B''s day keeps the value of her own last save (mood 2)');
@@ -198,7 +198,7 @@ select is((select count(*)::int from private.sync_op where user_id = 'a0000000-0
            and row_id = '90000000-0000-4000-8000-0000000000c1'), 0, 'the rejected attempts left nothing in the ledger');
 
 -- Deletes on the nine tables that allow them, children first.
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select is(public.delete_row(split_part(t, '.', 2), pg_temp.first_id(t), pg_temp.ver(split_part(t, '.', 2), pg_temp.first_id(t)),
             gen_random_uuid()) ->> 'status',
@@ -225,7 +225,7 @@ select is(
 select is_empty(
   $$ select tgname from pg_trigger where tgname in ('reject_reused_id', 'lock_deleted_id') $$,
   'the old advisory-lock triggers are gone, so a delete never waits for an id lock');
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e1', '2026-11-28');
 select throws_ok(
@@ -240,27 +240,27 @@ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0
 select lives_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e3', '2026-11-27') $$,
   'an insert skipped by another rule leaves its id usable (second check, point 1)');
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+select pg_temp.foreign_claims('b0000000-0000-4000-8000-00000000000b');
 select throws_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
-  '42501', null, 'B without a TOTP cannot insert');
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+  '42501', null, 'a Supabase Auth session with B''s id cannot insert');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 select lives_ok(
   $$ insert into public.diary_day (id, local_date) values ('90000000-0000-4000-8000-0000000000e2', '2026-11-30') $$,
-  'an id rejected without a TOTP can be used once the TOTP is fresh');
+  'an id rejected for a Supabase Auth session can be used by B');
 reset role;
 
 -- The check after the insert closes the case where an insert waited on the primary key for
 -- another insert of the same id while a third session deleted that row. That interleaving
 -- cannot be forced, so the check after the insert is tested on its own here.
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
   values ('50000000-0000-4000-8000-0000000000b9', '2026-11-05 08:00+01', '40000000-0000-4000-8000-0000000000a1', 70.1, 'bia');
 select public.delete_row('body_reading', '50000000-0000-4000-8000-0000000000b9', 1, gen_random_uuid());
 reset role;
 alter table public.body_reading disable trigger before_insert;
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 select throws_ok(
   $$ insert into public.body_reading (id, measured_at, device_id, weight_kg, method)
@@ -283,7 +283,7 @@ exception when others then
 end;
 $f$;
 grant execute on function pg_temp.error_context(text) to authenticated;
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 set local role authenticated;
 select matches(
   pg_temp.error_context($$ insert into public.diary_section (id, day_id, section, state)
@@ -300,12 +300,12 @@ select throws_ok(
      values ('92000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'pain', 'headache', 1) $$,
   '23503', 'insert or update on table "diary_symptom" violates foreign key constraint "diary_symptom_day_id_user_id_fkey"',
   'a symptom for a day that is not there is refused the same way');
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal1');
+select pg_temp.foreign_claims('b0000000-0000-4000-8000-00000000000b');
 select throws_ok(
   $$ insert into public.diary_section (id, day_id, section, state)
      values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000ef', 'general', 'as_usual') $$,
-  '42501', null, 'without a TOTP the same insert still gets the RLS error');
-select pg_temp.claims('b0000000-0000-4000-8000-00000000000b', 'aal2');
+  '42501', null, 'for a Supabase Auth session the same insert still gets the RLS error');
+select pg_temp.claims('b0000000-0000-4000-8000-00000000000b');
 select lives_ok(
   $$ insert into public.diary_section (id, day_id, section, state)
      values ('91000000-0000-4000-8000-0000000000e1', '90000000-0000-4000-8000-0000000000e1', 'general', 'as_usual') $$,

@@ -1,4 +1,4 @@
-import { requireReady } from './core/auth/auth.guards';
+import { requireNotReady, requireReady } from './core/auth/auth.guards';
 import { Routes } from '@angular/router';
 import type { IconName } from './shared/icon';
 
@@ -80,6 +80,23 @@ export const routes: Routes = [
     path: 'acceso',
     title: 'Acceso',
     loadComponent: () => import('./features/sign-in/sign-in').then((m) => m.SignIn),
+  },
+  {
+    path: 'registro',
+    title: 'Crear cuenta',
+    canActivate: [requireNotReady],
+    loadComponent: () => import('./features/sign-in/register').then((m) => m.RegisterAccount),
+  },
+  {
+    path: 'privacidad',
+    title: 'Privacidad',
+    loadComponent: () => import('./features/privacy').then((m) => m.Privacy),
+  },
+  {
+    path: 'cuenta',
+    title: 'Tu cuenta',
+    canActivate: [requireReady],
+    loadComponent: () => import('./features/account').then((m) => m.Account),
   },
   {
     path: 'estilos',

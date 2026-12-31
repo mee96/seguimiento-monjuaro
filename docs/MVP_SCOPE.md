@@ -12,7 +12,7 @@ The dates are targets, not permission to skip tests or requirements.
 
 | Feature | Issue |
 | :--- | :--- |
-| Sign-in with two TOTP factors, persistence and security | [#3](../../../issues/3), [#4](../../../issues/4), [#5](../../../issues/5) |
+| Accounts (password or Google), persistence and security | [#3](../../../issues/3), [#4](../../../issues/4), [#5](../../../issues/5) |
 | Injection log: date, time, mg, site, side and notes | [#7](../../../issues/7) |
 | Basic injection calendar, with planned and administered doses clearly separate | [#7](../../../issues/7) |
 | Daily wellbeing diary (first version, see below) | [#8](../../../issues/8) |
@@ -28,7 +28,7 @@ The dates are targets, not permission to skip tests or requirements.
 
 Product priority inside the MVP stays: weight, measurements, photos, injections, dashboard and calendar, diary.
 
-Foundations that every item depends on: schema with RLS and `aal2` ([#3](../../../issues/3)), sign-in with two TOTP factors ([#4](../../../issues/4)), security gate ([#5](../../../issues/5)) and the PWA scaffold ([#6](../../../issues/6)).
+Foundations that every item depends on: schema with RLS ([#3](../../../issues/3)), accounts in Firebase Authentication ([#4](../../../issues/4)), security gate ([#5](../../../issues/5)) and the PWA scaffold ([#6](../../../issues/6)).
 
 ### Wellbeing diary, first version
 

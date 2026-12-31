@@ -1,51 +1,31 @@
 import { MemoryStore } from '../supabase/session-storage';
-import { SESSION_STORAGE_KEY } from '../supabase/supabase-config';
-import { readStoredClaims } from './stored-session';
-import { storeFakeSession } from './testing/fake-supabase';
+import { ACCOUNT_KEY, readStoredAccount, readStoredUserId } from './stored-session';
+import { storeFakeSession } from './testing/fake-identity';
 
-describe('readStoredClaims', () => {
-  it('reads the level and the methods of the stored token', () => {
+describe('the stored account', () => {
+  it('reads the account of this device', () => {
     const store = new MemoryStore();
-    storeFakeSession(store, {
-      aal: 'aal2',
-      amr: [{ method: 'totp', timestamp: 1_800_000_000 }, 'password'],
-    });
-    expect(readStoredClaims(store)).toEqual({
-      aal: 'aal2',
-      amr: [{ method: 'totp', timestamp: 1_800_000_000 }, 'password'],
-    });
+    storeFakeSession(store);
+    expect(readStoredUserId(store)).toBe('synthetic-user');
+    expect(readStoredAccount(store)?.uid).toBe('firebase-synthetic-user');
   });
 
-  it('drops method entries with the wrong shape', () => {
-    const store = new MemoryStore();
-    storeFakeSession(store, {
-      aal: 'aal2',
-      amr: [
-        { method: 'totp', timestamp: '1800000000' } as unknown as {
-          method: string;
-          timestamp: number;
-        },
-      ],
-    });
-    expect(readStoredClaims(store)?.amr).toEqual([]);
-  });
-
-  it('returns null for anything that is not a stored session with a token', () => {
+  it('is null for anything else', () => {
     for (const raw of [
       null,
       '',
       'not json',
       '42',
+      'null',
       '{}',
-      '{"access_token": 7}',
-      '{"access_token": "a"}',
-      '{"access_token": "a.%%%.c"}',
+      '{"uid":"a"}',
+      '{"uid":"a","account":7}',
+      '{"uid":"","account":"b"}',
+      '{"uid":"a","account":""}',
     ]) {
       const store = new MemoryStore();
-      if (raw !== null) {
-        store.setItem(SESSION_STORAGE_KEY, raw);
-      }
-      expect(readStoredClaims(store)).toBeNull();
+      if (raw !== null) store.setItem(ACCOUNT_KEY, raw);
+      expect(readStoredUserId(store)).toBeNull();
     }
   });
 });

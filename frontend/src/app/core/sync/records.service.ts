@@ -90,6 +90,11 @@ export class RecordsService implements OnDestroy {
         fromServer = true;
       } else {
         problem = problemFromError(result.error);
+        if (problem === 'needs-sign-in') {
+          // Signs out if the server no longer accepts the session, so the screen does not stay
+          // half open.
+          void this.session.recheck();
+        }
       }
     }
     if (this.sync.userId !== userAtStart || !userAtStart) {

@@ -5,7 +5,7 @@ begin;
 
 select plan(18);
 
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 
 insert into public.prescription (id, medication, dose_mg, interval_days, starts_on)
@@ -34,7 +34,7 @@ reset role;
 select throws_ok(
   $$ update public.diary_day set id = '90000000-0000-4000-8000-0000000000ff' $$,
   '23514', 'id, user_id and created_at cannot change', 'id cannot change');
-select pg_temp.claims('a0000000-0000-4000-8000-00000000000a', 'aal2');
+select pg_temp.claims('a0000000-0000-4000-8000-00000000000a');
 set local role authenticated;
 
 -- D7: a late administration does not move or remove planned dates.
@@ -90,7 +90,7 @@ select is((select local_date::text from public.diary_day where id = '90000000-00
 
 -- Deleting the account completes and leaves no data or history behind.
 reset role;
-delete from auth.users where id = 'a0000000-0000-4000-8000-00000000000a';
+delete from private.account where id = 'a0000000-0000-4000-8000-00000000000a';
 select is(
   (select (select count(*) from public.prescription) + (select count(*) from public.planned_dose)
         + (select count(*) from public.diary_day) + (select count(*) from private.change_log))::int,

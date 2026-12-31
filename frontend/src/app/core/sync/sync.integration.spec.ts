@@ -1,77 +1,57 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { MemoryStore } from '../supabase/session-storage';
+import { TestBed } from '@angular/core/testing';
+import { AccountApi } from '../auth/account-api';
+import { createSupabaseClient, SUPABASE_CLIENT } from '../supabase/supabase-client';
 import { memoryOutboxFactory } from './outbox-store';
 import { SupabaseTransport } from './supabase-transport';
 import { SyncEngine } from './sync-engine';
 import { SyncTransport } from './sync-transport';
 
 /**
- * Runs only against a local Supabase stack (CI job "Database"), with a synthetic user. Set
- * SYNC_IT_SUPABASE_URL and SYNC_IT_SUPABASE_ANON_KEY to run it. It refuses any other host.
+ * Runs only against a local Supabase stack (CI job "Database"), with a synthetic account. Set
+ * SYNC_IT_SUPABASE_URL, SYNC_IT_SUPABASE_ANON_KEY and SYNC_IT_SUPABASE_JWT_SECRET to run it. It
+ * refuses any other host. Firebase is not called: the token is signed with the local key.
  */
 const env =
   (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const URL_BASE = env['SYNC_IT_SUPABASE_URL'];
 const ANON_KEY = env['SYNC_IT_SUPABASE_ANON_KEY'];
+const JWT_SECRET = env['SYNC_IT_SUPABASE_JWT_SECRET'];
 const LOCAL =
-  !!URL_BASE && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(URL_BASE) && !!ANON_KEY;
+  !!URL_BASE &&
+  /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(URL_BASE) &&
+  !!ANON_KEY &&
+  !!JWT_SECRET;
 
-function base32Decode(input: string): Uint8Array<ArrayBuffer> {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const c of input.replace(/=+$/, '').toUpperCase()) {
-    bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
-  }
-  const bytes: number[] = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) {
-    bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  }
-  return new Uint8Array(bytes);
-}
-
-async function totp(secret: string): Promise<string> {
-  const counter = new DataView(new ArrayBuffer(8));
-  counter.setBigUint64(0, BigInt(Math.floor(Date.now() / 30_000)));
+/** A token with the shape of Firebase's, for an account that does not exist there. */
+async function syntheticToken(): Promise<string> {
+  const uid = crypto.randomUUID().replaceAll('-', '').slice(0, 28);
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (value: string) =>
+    btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const text = [
+    { alg: 'HS256', typ: 'JWT' },
+    {
+      iss: 'https://securetoken.google.com/seguimiento-monju',
+      aud: 'seguimiento-monju',
+      sub: uid,
+      user_id: uid,
+      auth_time: now - 60,
+      iat: now,
+      exp: now + 3600,
+      firebase: { sign_in_provider: 'password' },
+    },
+  ]
+    .map((part) => encode(JSON.stringify(part)))
+    .join('.');
   const key = await crypto.subtle.importKey(
     'raw',
-    base32Decode(secret),
-    { name: 'HMAC', hash: 'SHA-1' },
+    new TextEncoder().encode(JWT_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   );
-  const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, counter.buffer));
-  const o = h[h.length - 1] & 0x0f;
-  const n = (new DataView(h.buffer).getUint32(o) & 0x7fffffff) % 1_000_000;
-  return n.toString().padStart(6, '0');
-}
-
-async function syntheticAal2Client(): Promise<{ client: SupabaseClient; userId: string }> {
-  const client = createClient(URL_BASE ?? '', ANON_KEY ?? '', {
-    auth: {
-      storage: new MemoryStore(),
-      persistSession: true,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  });
-  const email = `synthetic-${crypto.randomUUID()}@example.test`;
-  const password = `Synthetic-${crypto.randomUUID()}`;
-  const signUp = await client.auth.signUp({ email, password });
-  if (signUp.error || !signUp.data.user) {
-    throw new Error(`local sign-up failed: ${signUp.error?.code ?? 'no user'}`);
-  }
-  const enrol = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'synthetic' });
-  if (enrol.error) {
-    throw new Error(`enrol failed: ${enrol.error.code ?? ''}`);
-  }
-  const verify = await client.auth.mfa.challengeAndVerify({
-    factorId: enrol.data.id,
-    code: await totp(enrol.data.totp.secret),
-  });
-  if (verify.error) {
-    throw new Error(`verify failed: ${verify.error.code ?? ''}`);
-  }
-  return { client, userId: signUp.data.user.id };
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
+  return `${text}.${encode(String.fromCharCode(...new Uint8Array(signature)))}`;
 }
 
 /** Applies the first save, then loses its answer, like a connection dropped mid-response. */
@@ -125,8 +105,16 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
       timeout: 60_000,
     },
     async () => {
-      const { client, userId } = await syntheticAal2Client();
-      const real = new SupabaseTransport(async () => client);
+      const client = createSupabaseClient({ url: URL_BASE ?? '', anonKey: ANON_KEY ?? '' });
+      TestBed.configureTestingModule({
+        providers: [{ provide: SUPABASE_CLIENT, useValue: () => client }],
+      });
+      const token = await syntheticToken();
+      const userId = await TestBed.inject(AccountApi).open(token);
+      const real = new SupabaseTransport(
+        () => client,
+        async () => ({ userId, token }),
+      );
       const lossy = losingFirstAnswer(real);
       const a = await device(lossy, userId);
       const b = await device(real, userId);
@@ -204,7 +192,18 @@ describe.skipIf(!LOCAL)('sync engine against local Supabase', () => {
       await a.engine.enqueueInsert('diary_day', { id: dayId, local_date: date, mood: 3 });
       await a.engine.flush();
       expect(a.engine.conflicts()).toEqual([expect.objectContaining({ type: 'deleted' })]);
-      await client.auth.signOut({ scope: 'local' });
+
+      // Deleting the account deletes its rows. The same person starts again with an empty one.
+      const api = TestBed.inject(AccountApi);
+      await a.engine.enqueueInsert('diary_day', {
+        id: crypto.randomUUID(),
+        local_date: '2000-01-02',
+      });
+      await a.engine.flush();
+      await api.delete(token);
+      expect(await api.open(token)).not.toBe(userId);
+      expect(await real.list('diary_day', {})).toEqual({ ok: true, value: [] });
+      await api.delete(token);
     },
   );
 });

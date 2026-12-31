@@ -4,32 +4,29 @@
 create extension if not exists pgtap with schema extensions;
 
 -- Two synthetic users: A and B.
-insert into auth.users (id, email, aud, role, created_at, updated_at)
+insert into private.account (id, firebase_uid)
 values
-  ('a0000000-0000-4000-8000-00000000000a', 'user-a@example.test', 'authenticated', 'authenticated', now(), now()),
-  ('b0000000-0000-4000-8000-00000000000b', 'user-b@example.test', 'authenticated', 'authenticated', now(), now());
+  ('a0000000-0000-4000-8000-00000000000a', 'synthetic-a'),
+  ('b0000000-0000-4000-8000-00000000000b', 'synthetic-b');
 
--- Sets the JWT claims PostgREST would set for a request.
--- aal: 'aal1' (password only) or 'aal2' (password + TOTP). totp_age: seconds since TOTP.
-create function pg_temp.claims(uid uuid, aal text, totp_age_s bigint default 60)
+-- Sets the claims request.prepare() leaves for a request of that account.
+create function pg_temp.claims(uid uuid)
 returns void
 language sql
 as $$
-  select set_config(
-    'request.jwt.claims',
-    json_build_object(
-      'sub', uid,
-      'role', 'authenticated',
-      'aal', aal,
-      'amr', case when aal = 'aal2'
-        then json_build_array(
-          json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint - totp_age_s),
-          json_build_object('method', 'password', 'timestamp', extract(epoch from now())::bigint - totp_age_s - 30))
-        else json_build_array(
-          json_build_object('method', 'password', 'timestamp', extract(epoch from now())::bigint - 30))
-      end
-    )::text,
-    true);
+  select set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated',
+    'firebase_uid', 'synthetic-' || left(uid::text, 1), 'provider', 'password',
+    'auth_time', extract(epoch from now())::bigint - 60)::text, true);
+$$;
+
+-- A Supabase Auth session with that id: the kind of session the access policies refuse.
+create function pg_temp.foreign_claims(uid uuid)
+returns void
+language sql
+as $$
+  select set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated', 'aal', 'aal2',
+    'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)),
+    'user_metadata', json_build_object('firebase_uid', 'synthetic-a'))::text, true);
 $$;
 
 -- Sets arbitrary claims for user A, to test malformed or unusual tokens.
@@ -107,7 +104,7 @@ exception when others then return sqlstate;
 end;
 $$;
 
--- The caller (aal2, fresh TOTP) creates one row in every data table, plus a second
+-- The caller creates one row in every data table, plus a second
 -- diary symptom. Ids end in s1 (s2 for the programme and the second symptom).
 -- seed_a() gives user A the fixed ids used across the tests.
 create function pg_temp.seed_user(s1 text, s2 text)

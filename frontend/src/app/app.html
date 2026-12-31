@@ -1,7 +1,7 @@
 <a class="skip" [routerLink]="[]" fragment="contenido" (click)="content.focus()"
   >Saltar al contenido</a
 >
-@if (path() !== 'acceso' && !blocked()) {
+@if (!entering() && !blocked()) {
   <nav aria-label="Navegación principal">
     @for (item of destinations(); track item.path) {
       <a

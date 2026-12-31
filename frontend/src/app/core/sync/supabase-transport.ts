@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { toAuthFailure } from '../auth/auth-failure';
 import {
   ParentRef,
   SyncTransport,
@@ -91,13 +92,19 @@ interface Bound {
   readonly auth: string;
 }
 
+/** The account that is signed in and a valid token of it, read together. */
+export interface RequestCredentials {
+  readonly userId: string;
+  readonly token: string;
+}
+
 /** A request builder of supabase-js: each one can carry its own Authorization header. */
 interface WithHeader<T> {
   setHeader(name: string, value: string): T;
 }
 
 /**
- * Talks to the Data API with the signed-in client. RLS and the MFA policy apply to every call.
+ * Talks to the Data API with the token of the signed-in account. RLS applies to every call.
  * A transport made with forOwner() sends each request with the access token of the session it
  * checked just before, and only when that session belongs to the owner: a sign-in of another
  * user in between cannot make the request run as that user.
@@ -105,29 +112,37 @@ interface WithHeader<T> {
 export class SupabaseTransport implements SyncTransport {
   constructor(
     private readonly loadClient: () => Promise<SupabaseClient>,
+    private readonly credentials: () => Promise<RequestCredentials | null>,
     private readonly owner: string | null = null,
   ) {}
 
   forOwner(userId: string): SupabaseTransport {
-    return new SupabaseTransport(this.loadClient, userId);
+    return new SupabaseTransport(this.loadClient, this.credentials, userId);
   }
 
   private async bind(): Promise<Bound | TransportError> {
     let client: SupabaseClient;
+    let session: RequestCredentials | null;
     try {
       client = await this.loadClient();
     } catch {
       return { httpStatus: 0, code: null };
     }
-    const { data } = await client.auth.getSession();
-    const session = data.session;
+    try {
+      session = await this.credentials();
+    } catch (error) {
+      // Without a network an expired token cannot be renewed: the request waits.
+      return toAuthFailure(error).kind === 'network'
+        ? { httpStatus: 0, code: null }
+        : { httpStatus: 401, code: 'no-session' };
+    }
     if (!session) {
       return { httpStatus: 401, code: 'no-session' };
     }
-    if (this.owner !== null && session.user.id !== this.owner) {
+    if (this.owner !== null && session.userId !== this.owner) {
       return { httpStatus: 401, code: 'wrong-user' };
     }
-    return { client, auth: `Bearer ${session.access_token}` };
+    return { client, auth: `Bearer ${session.token}` };
   }
 
   private signal(): AbortSignal {

@@ -18,7 +18,7 @@ import { Icon } from './shared/icon';
 
 @Component({
   host: {
-    '[class.access]': "path() === 'acceso'",
+    '[class.access]': 'entering()',
     '(document:visibilitychange)': 'onVisibilityChange()',
   },
   selector: 'app-root',
@@ -43,8 +43,14 @@ export class App {
       this.router.lastSuccessfulNavigation()?.finalUrl?.root.children['primary']?.segments[0]
         ?.path ?? '',
   );
+  /** The screens before signing in, without the navigation. */
+  protected readonly entering = computed(
+    () =>
+      ['acceso', 'registro'].includes(this.path()) ||
+      (this.path() === 'privacidad' && this.state() !== 'ready'),
+  );
   protected readonly blocked = computed(
-    () => this.path() !== 'acceso' && this.path() !== 'estilos' && this.state() !== 'ready',
+    () => !this.entering() && this.path() !== 'estilos' && this.state() !== 'ready',
   );
 
   protected onVisibilityChange() {
