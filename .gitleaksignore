@@ -1,0 +1,5 @@
+# Two reviewed false alarms. Each line exempts one finding in one commit, nothing else.
+# The Firebase web key is public by design: every visitor of the app receives it.
+1829ef5ad000e518fac36881d2826d8d83eb2d97:frontend/src/app/core/auth/firebase-config.ts:gcp-api-key:18
+# Invented text of a unit test.
+1829ef5ad000e518fac36881d2826d8d83eb2d97:frontend/src/app/core/auth/auth-failure.spec.ts:generic-api-key:24

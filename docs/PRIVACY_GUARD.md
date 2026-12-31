@@ -13,6 +13,8 @@ This repository is public. It holds code and **fictitious** test data only. Real
 | `scripts/test-privacy-guard.sh` | 19 cases proving the guard blocks and allows what it should | CI, before the guard |
 | gitleaks (`.gitleaks.toml`) | Default rules for hundreds of key formats + Supabase rules: `service_role` JWT, `sb_secret_` keys, `sbp_` tokens, Postgres URLs with a password, values for `SUPABASE_SERVICE_ROLE_KEY`, `age` private keys. Scans the full history | CI, every push to any branch and every PR |
 
+Reviewed false alarms of gitleaks are listed one by one in `.gitleaksignore`, by commit, file and line.
+
 Images are allowed only in `docs/screenshots/`, `frontend/src/assets/demo/` (fictitious) and
 `frontend/public/icons/` (PWA icons).
 
