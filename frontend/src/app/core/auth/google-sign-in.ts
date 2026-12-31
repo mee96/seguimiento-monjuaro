@@ -10,6 +10,12 @@ export const CALLBACK_PATH = '/acceso';
 export const REQUEST_KEY = 'monjuaro-google';
 const LIFETIME_MS = 10 * 60_000;
 
+interface GoogleRequest {
+  readonly state: string;
+  readonly nonce: string;
+  readonly at: number;
+}
+
 export type GoogleAnswer =
   { readonly idToken: string; readonly nonce: string } | { readonly failure: AuthFailureKind };
 
@@ -31,7 +37,7 @@ export class GoogleSignIn {
   async leave(): Promise<void> {
     const state = crypto.randomUUID();
     const nonce = crypto.randomUUID() + crypto.randomUUID();
-    this.store.setItem(REQUEST_KEY, JSON.stringify({ state, nonce, at: Date.now() }));
+    this.keep([...this.requests(), { state, nonce, at: Date.now() }]);
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({
       client_id: CLIENT_ID,
@@ -62,8 +68,11 @@ export class GoogleSignIn {
       return null;
     }
     this.window.history.replaceState(this.window.history.state, '', CALLBACK_PATH);
-    const request = this.takeRequest();
-    if (!request || answer.get('state') !== request.state) {
+    // Each tab has its own request: only the one of this answer is used up.
+    const requests = this.requests();
+    const request = requests.find(({ state }) => state === answer.get('state'));
+    this.keep(requests.filter((other) => other !== request));
+    if (!request) {
       return { failure: 'unexpected' };
     }
     if (!idToken) {
@@ -72,16 +81,28 @@ export class GoogleSignIn {
     return { idToken, nonce: request.nonce };
   }
 
-  private takeRequest(): { state: string; nonce: string } | null {
+  /** The requests of the last minutes that have no answer yet. */
+  private requests(): GoogleRequest[] {
     try {
-      const { state, nonce, at } = JSON.parse(this.store.getItem(REQUEST_KEY) ?? '');
-      const fresh = typeof at === 'number' && Date.now() - at < LIFETIME_MS;
-      return fresh && typeof state === 'string' && typeof nonce === 'string'
-        ? { state, nonce }
-        : null;
+      const kept: unknown = JSON.parse(this.store.getItem(REQUEST_KEY) ?? '[]');
+      return Array.isArray(kept)
+        ? kept.filter(
+            (r) =>
+              typeof r?.state === 'string' &&
+              typeof r.nonce === 'string' &&
+              typeof r.at === 'number' &&
+              Date.now() - r.at < LIFETIME_MS,
+          )
+        : [];
     } catch {
-      return null;
-    } finally {
+      return [];
+    }
+  }
+
+  private keep(requests: readonly GoogleRequest[]): void {
+    if (requests.length > 0) {
+      this.store.setItem(REQUEST_KEY, JSON.stringify(requests));
+    } else {
       this.store.removeItem(REQUEST_KEY);
     }
   }

@@ -9,6 +9,8 @@ export type AuthFailureKind =
   | 'rate-limited'
   /** The records were deleted, but the account in Firebase was not. */
   | 'account-left'
+  /** The records were deleted on the server, but not what this device keeps. */
+  | 'device-left'
   | 'network'
   | 'unexpected';
 

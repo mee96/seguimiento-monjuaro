@@ -24,7 +24,8 @@ export interface Identity {
   signInWithGoogle(idToken: string, nonce: string): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
   signOut(): Promise<void>;
-  deleteUser(): Promise<void>;
+  /** Only if that user is still the signed-in one: another tab may have changed it. */
+  deleteUser(uid: string): Promise<void>;
 }
 
 /** Loads the library on first use, as SUPABASE_CLIENT does. */
@@ -80,8 +81,12 @@ async function loadFirebase(config: FirebaseConfig): Promise<Identity> {
     },
     sendPasswordReset: (email) => sdk.sendPasswordResetEmail(auth, email),
     signOut: () => auth.signOut(),
-    async deleteUser() {
-      await auth.currentUser?.delete();
+    async deleteUser(uid) {
+      const user = auth.currentUser;
+      if (user?.uid !== uid) {
+        throw new Error('another user is signed in');
+      }
+      await user.delete();
     },
   };
 }

@@ -45,6 +45,8 @@ export class Account {
   protected readonly user = signal<IdentityUser | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  /** The records are gone from the server, but not what this device keeps. */
+  private deviceLeft = false;
 
   constructor() {
     this.session.user().then(
@@ -58,32 +60,43 @@ export class Account {
     this.busy.set(true);
     this.error.set('');
     try {
-      if (!(await this.session.canDeleteAccount())) {
+      // The user on the screen is the one she confirms, whatever another tab does meanwhile.
+      const user = this.user() ?? (await this.session.user());
+      if (!user || !(await this.session.canDeleteAccount())) {
         this.error.set(again);
         return;
       }
-      const sure = await this.dialog().ask(
-        'Se borrarán tu cuenta y todos tus registros. No se puede deshacer.',
-        'Borrar todo',
-        'Conservar mi cuenta',
-      );
+      this.user.set(user);
+      const sure =
+        this.deviceLeft ||
+        (await this.dialog().ask(
+          'Se borrarán tu cuenta y todos tus registros. No se puede deshacer.',
+          'Borrar todo',
+          'Conservar mi cuenta',
+        ));
       if (!sure) return;
-      // Nothing is sent while the server deletes, and nothing is left on this device after it.
-      await this.sync.beginSignOut();
       try {
-        await this.session.deleteAccount(() => this.sync.finishSignOut({ discard: true }));
+        // Nothing is sent while the server deletes, and nothing is left on this device after it.
+        await this.sync.beginSignOut();
+        await this.session.deleteAccount(user.uid, () =>
+          this.sync.finishSignOut({ discard: true }),
+        );
       } catch (error) {
-        await this.sync.cancelSignOut();
+        this.deviceLeft ||= toAuthFailure(error).kind === 'device-left';
+        // Once the records are gone, sending stays stopped: the changes have nowhere to go.
+        if (!this.deviceLeft) await this.sync.cancelSignOut();
         throw error;
       }
     } catch (error) {
       const { kind } = toAuthFailure(error);
       this.error.set(
-        kind === 'sign-in-again'
-          ? again
-          : kind === 'network'
-            ? 'No hay conexión con el servidor.'
-            : 'No se ha podido borrar la cuenta. Inténtalo otra vez.',
+        this.deviceLeft
+          ? 'Tus registros ya están borrados del servidor, pero quedan cambios sin enviar en este dispositivo. No cierres esta pantalla y pulsa otra vez «Borrar mi cuenta».'
+          : kind === 'sign-in-again'
+            ? again
+            : kind === 'network'
+              ? 'No hay conexión con el servidor.'
+              : 'No se ha podido borrar la cuenta. Inténtalo otra vez.',
       );
     } finally {
       this.busy.set(false);

@@ -56,6 +56,8 @@ export class SessionService implements OnDestroy {
   private checking: Promise<SessionState> | null = null;
   /** Whose session was ready last. */
   private account: string | null = null;
+  /** The user whose records were deleted while the rest of the deletion is not finished. */
+  private deletedUid: string | null = null;
 
   /** Read-only session state. Emits the current value on subscription. */
   readonly state$: Observable<SessionState> = this.stateSubject.asObservable();
@@ -174,28 +176,46 @@ export class SessionService implements OnDestroy {
   /** Whether the account can be deleted now, or she has to sign in again first. */
   async canDeleteAccount(): Promise<boolean> {
     const user = await this.user();
-    return !!user && Date.now() - user.signedInAt < RECENT_MS;
+    return !!user && (user.uid === this.deletedUid || Date.now() - user.signedInAt < RECENT_MS);
   }
 
   /**
    * Deletes every record on the server, then what deleteLocal removes from this device, then the
-   * account, and signs out. It cannot be undone.
+   * account, and signs out. It cannot be undone. uid is the user she confirmed: if another one
+   * signs in meanwhile, from another tab, nothing of the new one is touched.
+   *
+   * device-left: the records are gone, but not what this device keeps. Call it again to go on
+   * from there; until then the account is not opened again.
    */
-  async deleteAccount(deleteLocal: () => Promise<void>): Promise<void> {
+  async deleteAccount(uid: string, deleteLocal: () => Promise<void>): Promise<void> {
     try {
       if (!(await this.canDeleteAccount())) {
         throw new AuthFailure('sign-in-again');
       }
       const identity = await this.identity();
       const current = await identity.token();
-      if (!current) {
+      if (current?.uid !== uid) {
         throw new AuthFailure('sign-in-again');
       }
-      await this.api.delete(current.token);
-      await deleteLocal();
-      await identity.deleteUser().catch(() => {
+      if (this.deletedUid !== uid) {
+        await this.api.delete(current.token);
+        this.deletedUid = uid;
+      }
+      try {
+        await deleteLocal();
+      } catch {
+        if ((await identity.user())?.uid === uid) {
+          throw new AuthFailure('device-left');
+        }
+      }
+      await identity.deleteUser(uid).catch(() => {
         this.failure = 'account-left';
       });
+      const left = await identity.user();
+      if (left && left.uid !== uid) {
+        await this.refresh();
+        return;
+      }
     } catch (error) {
       throw toAuthFailure(error);
     }
@@ -219,6 +239,7 @@ export class SessionService implements OnDestroy {
       throw new AuthFailure('unexpected');
     }
     this.account = null;
+    this.deletedUid = null;
     this.stateSubject.next('signed-out');
   }
 
@@ -255,6 +276,10 @@ export class SessionService implements OnDestroy {
   }
 
   private async openAccount(current: { uid: string; token: string }): Promise<void> {
+    if (current.uid === this.deletedUid) {
+      // Opening it would create it again in the middle of its deletion.
+      throw new AuthFailure('unexpected');
+    }
     const account = await this.api.open(current.token);
     // She may have signed out, or in as someone else, while the server was answering.
     if ((await (await this.identity()).user())?.uid === current.uid) {
@@ -274,7 +299,12 @@ export class SessionService implements OnDestroy {
     }
     try {
       await this.withTimeout(
-        this.identity().then((identity) => identity.signInWithGoogle(answer.idToken, answer.nonce)),
+        this.identity().then(async (identity) => {
+          await identity.signInWithGoogle(answer.idToken, answer.nonce);
+          // The database must see this sign-in even if the device already knew the account: the
+          // first one with Google ends the sessions opened before it (private.account.not_before).
+          this.store.removeItem(ACCOUNT_KEY);
+        }),
       );
     } catch (error) {
       this.failure = toAuthFailure(error).kind;

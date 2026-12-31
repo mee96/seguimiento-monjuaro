@@ -35,7 +35,7 @@ describe('GoogleSignIn', () => {
     const query = await leave();
     expect(query.get('redirect_uri')).toBe('https://app.invalid/acceso');
     expect(query.get('response_type')).toBe('id_token');
-    const { nonce, state } = JSON.parse(store.getItem(REQUEST_KEY)!);
+    const [{ nonce, state }] = JSON.parse(store.getItem(REQUEST_KEY)!);
     expect(query.get('state')).toBe(state);
     expect(query.get('nonce')).toMatch(/^[0-9a-f]{64}$/);
     expect(query.toString()).not.toContain(nonce);
@@ -64,6 +64,20 @@ describe('GoogleSignIn', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
     expect(google.take()).toEqual({ failure: 'unexpected' });
     vi.restoreAllMocks();
+  });
+
+  it('lets two tabs sign in at the same time, and an invented answer uses up neither', async () => {
+    const { location, google, leave } = setup();
+    const states = [(await leave()).get('state'), (await leave()).get('state')];
+    location.hash = '#id_token=invented&state=invented';
+    expect(google.take()).toEqual({ failure: 'unexpected' });
+    const nonces = states.map((state) => {
+      location.hash = `#id_token=synthetic&state=${state}`;
+      const answer = google.take();
+      expect(answer).toEqual({ idToken: 'synthetic', nonce: expect.any(String) });
+      return (answer as { nonce: string }).nonce;
+    });
+    expect(nonces[0]).not.toBe(nonces[1]);
   });
 
   it('says when she cancelled', async () => {

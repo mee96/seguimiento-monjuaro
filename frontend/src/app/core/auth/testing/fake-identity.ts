@@ -68,8 +68,9 @@ export function fakeIdentity(initial: Partial<FakeAuthState> = {}) {
       calls.push('signOut');
       state.user = null;
     },
-    async deleteUser() {
+    async deleteUser(uid) {
       calls.push('deleteUser');
+      if (state.user?.uid !== uid) throw new Error('another user');
       if (state.deleteUserError) throw state.deleteUserError;
       state.user = null;
     },

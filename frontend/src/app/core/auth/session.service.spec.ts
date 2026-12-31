@@ -8,6 +8,7 @@ import { IS_ONLINE, SESSION_CHECK_TIMEOUT_MS, SessionService } from './session.s
 import { ACCOUNT_KEY, readStoredUserId } from './stored-session';
 import { fakeIdentity, FakeAuthState, fakeUser, storeFakeSession } from './testing/fake-identity';
 
+const UID = fakeUser().uid;
 const NETWORK = { code: 'auth/network-request-failed' };
 
 function setup(
@@ -113,6 +114,16 @@ describe('SessionService', () => {
       expect(await service.refresh()).toBe('ready');
       expect(seen).toEqual(['loading', 'ready']);
       expect(fake.calls[0]).toBe('google:id:n');
+    });
+
+    it('tells the database even when the device already knew the account', async () => {
+      const { service, fake, store } = setup(
+        { user: fakeUser() },
+        { stored: true, answer: { idToken: 'id', nonce: 'n' } },
+      );
+      expect(await service.refresh()).toBe('ready');
+      expect(fake.calls).toContain('open');
+      expect(readStoredUserId(store)).toBe('synthetic-user');
     });
 
     it('says why it did not work, once', async () => {
@@ -230,7 +241,7 @@ describe('SessionService', () => {
   describe('deleting the account', () => {
     it('deletes the records, then this device, then the account, and signs out', async () => {
       const { service, fake } = setup({ user: fakeUser() }, { stored: true });
-      await service.deleteAccount(async () => void fake.calls.push('local'));
+      await service.deleteAccount(UID, async () => void fake.calls.push('local'));
       expect(fake.calls).toEqual(['delete', 'local', 'deleteUser', 'signOut']);
       expect(service.state).toBe('signed-out');
     });
@@ -239,14 +250,55 @@ describe('SessionService', () => {
       const user = { ...fakeUser(), signedInAt: Date.now() - 5 * 60_000 };
       const { service, fake } = setup({ user }, { stored: true });
       const local = vi.fn();
-      await expect(service.deleteAccount(local)).rejects.toEqual(new AuthFailure('sign-in-again'));
+      await expect(service.deleteAccount(UID, local)).rejects.toEqual(
+        new AuthFailure('sign-in-again'),
+      );
       expect(fake.calls).toEqual([]);
       expect(local).not.toHaveBeenCalled();
     });
 
+    it('goes on from this device when that is what failed, without opening the account again', async () => {
+      const { service, fake } = setup({ user: fakeUser() }, { stored: true });
+      const local = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('IndexedDB'));
+      await expect(service.deleteAccount(UID, local)).rejects.toEqual(
+        new AuthFailure('device-left'),
+      );
+      expect(fake.calls).toEqual(['delete']);
+      expect(await service.recheck()).toBe('ready');
+      expect(fake.calls).not.toContain('open');
+      // However long she takes to try again.
+      fake.state.user = { ...fakeUser(), signedInAt: 0 };
+      await service.deleteAccount(UID, local);
+      expect(fake.calls).toEqual(['delete', 'renew', 'deleteUser', 'signOut']);
+      expect(service.state).toBe('signed-out');
+    });
+
+    it('deletes nothing if the signed-in user is not the one she confirmed', async () => {
+      const { service, fake } = setup({ user: fakeUser('another') }, { stored: true });
+      const local = vi.fn();
+      await expect(service.deleteAccount(UID, local)).rejects.toEqual(
+        new AuthFailure('sign-in-again'),
+      );
+      expect(fake.calls).not.toContain('delete');
+      expect(local).not.toHaveBeenCalled();
+    });
+
+    it('leaves another user alone when one signs in halfway', async () => {
+      const { service, fake } = setup({ user: fakeUser() }, { stored: true });
+      await service.refresh();
+      await service.deleteAccount(UID, async () => {
+        fake.state.user = fakeUser('another');
+        throw new Error('the outbox is another one now');
+      });
+      expect(fake.state.user?.uid).toBe(fakeUser('another').uid);
+      expect(fake.calls).not.toContain('signOut');
+      await vi.waitFor(() => expect(service.state).toBe('ready'));
+      expect((await service.credentials())?.userId).toBe('another');
+    });
+
     it('says so when the records are gone but the account is not', async () => {
       const { service } = setup({ user: fakeUser(), deleteUserError: NETWORK }, { stored: true });
-      await service.deleteAccount(async () => undefined);
+      await service.deleteAccount(UID, async () => undefined);
       expect(service.state).toBe('signed-out');
       expect(service.takeFailure()).toBe('account-left');
     });

@@ -15,6 +15,7 @@ const messages: Record<AuthFailureKind, string> = {
   'rate-limited': 'Demasiados intentos. Espera unos minutos y vuelve a probar.',
   'account-left':
     'Tus registros se han borrado, pero la cuenta no. Entra otra vez y vuelve a borrarla.',
+  'device-left': 'Quedan cambios sin borrar en este dispositivo.',
   network: 'No hay conexión con el servidor.',
   unexpected: 'Algo ha fallado. Inténtalo otra vez.',
 };
