@@ -90,7 +90,7 @@ on phones and tablets and a side rail from 1024 px.
 - Inicio offers local sign-out. The app refreshes the session on return to the
   foreground and leaves protected screens when the session is no longer ready.
 
-The manifest and icons support installation. Only the production build includes a service worker. It caches the HTML, JavaScript, CSS, fonts, manifest, favicon and icons so the app can open offline. It never caches Supabase responses or user data. Inicio offers a manual reload when an update is ready or the cached version cannot be recovered.
+The manifest and icons support installation. Only the production build includes a service worker. It caches the HTML, JavaScript, CSS, fonts, manifest, favicon and icons so the app can open offline. It never caches Supabase responses or user data. `public/sw.js` starts Angular's service worker and keeps requests to other sites out of it, because a service worker applies the security policy it was installed with, not the current one. Inicio offers a manual reload when an update is ready or the cached version cannot be recovered.
 
 - `src/styles.scss` defines the C2 colour, spacing, radius and shadow tokens,
   typography, card variants and native button styles. Bricolage Grotesque is

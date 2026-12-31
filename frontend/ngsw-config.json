@@ -13,6 +13,7 @@
           "/favicon.svg",
           "/icons/*.png",
           "/*.js",
+          "!/sw.js",
           "/*.css",
           "/media/*.woff2"
         ]
