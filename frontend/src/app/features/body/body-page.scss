@@ -87,3 +87,27 @@ details section {
 .full {
   grid-column: 1 / -1;
 }
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.periods button {
+  padding-inline: var(--space-12);
+}
+.periods [aria-pressed='true'] {
+  background: var(--c-noche);
+  color: var(--c-superficie);
+}
+select {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  font-size: 1rem;
+  color: inherit;
+  background: var(--c-superficie);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+  padding: var(--space-8);
+  min-height: 44px;
+}

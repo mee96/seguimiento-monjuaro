@@ -489,6 +489,9 @@ test('a pending weigh-in is visible in Cuerpo and Inicio', async ({ page }) => {
     await expect(
       page.getByText('Guardado en este dispositivo. Pendiente de enviar.'),
     ).toBeVisible();
+    await expect(
+      page.getByRole('img', { name: /Evolución del peso, 2 puntos.*71,25 kg/ }),
+    ).toBeVisible();
     await check(page, 'Cuerpo');
     await widths(page);
     await navigate(page, 'Inicio');
@@ -513,6 +516,8 @@ test('a failed measurement read leaves weight and treatment available', async ({
   await navigate(page, 'Cuerpo');
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByText('Sin registrar')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /Evolución del peso/ })).toBeVisible();
+  await expect(heading(page, 'Evolución de las medidas')).toHaveCount(0);
   await button(page, 'Registrar medidas').click();
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.locator('form')).toHaveCount(0);
@@ -528,6 +533,8 @@ test('failed weight read leaves treatment available', async ({ page }) => {
   await navigate(page, 'Cuerpo');
   await expect(page.getByText('No se han podido leer tus registros.')).toBeVisible();
   await expect(page.getByText('Todavía no hay pesajes.')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /Evolución de las medidas/ })).toBeVisible();
+  await expect(heading(page, 'Evolución del peso')).toHaveCount(0);
   await check(page, 'Cuerpo');
   await widths(page);
 });
@@ -674,3 +681,53 @@ test('diary autosaves a section on this device and updates the week', async ({ p
   await navigate(page, 'Inicio');
   await expect(page.getByText('1 de 7 apartados registrados')).toBeVisible();
 });
+
+for (const chartCount of [2, 12, 150]) {
+  test.describe('body charts with ' + chartCount + ' points', () => {
+    test.use({ chartCount });
+    test('reads both charts and changes zone, period and selection', async ({ page }) => {
+      test.setTimeout(chartCount === 150 ? 180000 : 90000);
+      await page.goto('/');
+      await login(page);
+      await navigate(page, 'Cuerpo');
+      const chart = page.getByRole('region', { name: 'Evolución de las medidas' });
+      const zone = page.getByLabel('Zona', { exact: true });
+      await expect(chart).toBeVisible({ timeout: 25000 });
+      await expect(zone).toHaveValue('chest');
+      await expect(chart.getByRole('img')).toHaveAccessibleName(
+        new RegExp('Pecho, ' + chartCount + ' puntos'),
+      );
+      await expect(page.locator('app-line-chart svg[role=img]')).toHaveCount(2);
+      await check(page, 'Cuerpo');
+      // In a dense series the second point can be less than two pixels away.
+      const firstMarker = chart.getByRole('img').locator('circle.hollow');
+      await firstMarker.scrollIntoViewIfNeeded();
+      if (page.viewportSize()!.width < 1024) await firstMarker.tap();
+      else await firstMarker.hover();
+      await expect(chart.getByRole('button', { name: 'Anterior' })).toBeDisabled();
+      await expect(chart.locator('[aria-live=polite]')).toBeEmpty();
+      await zone.selectOption('waist');
+      await expect(zone).toHaveValue('waist');
+      await expect(chart.getByRole('img')).toHaveAccessibleName(/Cintura/, { timeout: 25000 });
+      const previous = chart.getByRole('button', { name: 'Anterior' });
+      const next = chart.getByRole('button', { name: 'Siguiente' });
+      await expect(next).toBeDisabled();
+      await previous.press('Enter');
+      await expect(next).toBeEnabled();
+      await expect(chart.locator('[aria-live=polite]')).toContainText('cm');
+      await next.press('Space');
+      await expect(next).toBeDisabled();
+      await previous.press('Space');
+      await button(page, '1 mes').click();
+      await expect(next).toBeDisabled();
+      if (chartCount === 150) {
+        await expect(page.locator('app-line-chart .legend')).toHaveCount(0);
+      }
+      await button(page, 'Todo').click();
+      if (chartCount === 150) {
+        await expect(page.locator('app-line-chart circle')).toHaveCount(4);
+      }
+      await widths(page);
+    });
+  });
+}

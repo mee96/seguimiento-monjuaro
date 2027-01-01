@@ -1,0 +1,54 @@
+@let index = selection().index;
+@let selected = graph().positions[index];
+<strong>{{ text(current()) }}</strong>
+<span class="announcement" aria-live="polite" aria-atomic="true">{{
+  selection().announce ? text(current()) : ''
+}}</span>
+<div class="plot">
+  <div class="ticks" aria-hidden="true">
+    @for (tick of graph().ticks; track tick) {
+      <span>{{ format(tick) }}</span>
+    }
+  </div>
+  <svg
+    role="img"
+    [attr.aria-label]="description()"
+    (pointerdown)="point($event)"
+    (pointermove)="point($event)"
+  >
+    @for (tick of graph().ticks; track tick) {
+      <line x2="100%" [attr.y1]="$index * 25 + '%'" [attr.y2]="$index * 25 + '%'" />
+    }
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <polyline [attr.points]="graph().line" vector-effect="non-scaling-stroke" />
+    </svg>
+    @for (p of markers(); track p.i) {
+      <circle [attr.cx]="p.x + '%'" [attr.cy]="p.y + '%'" r="4" [class.hollow]="p.historical" />
+    }
+    <circle
+      [attr.cx]="selected.x + '%'"
+      [attr.cy]="selected.y + '%'"
+      r="7"
+      [class.hollow]="current().historical"
+    />
+  </svg>
+  <div class="dates" aria-hidden="true">
+    <span>{{ date(points()[0].day) }}</span>
+    @if (points().length > 1) {
+      <span>{{ date(points()[points().length - 1].day) }}</span>
+    }
+  </div>
+</div>
+@if (historical()) {
+  <small class="legend">Histórico</small>
+}
+<small>El eje no empieza en cero.</small>
+@if (points().length === 1) {
+  <p>Con otro registro verás la evolución.</p>
+}
+<div class="controls">
+  <button class="secondary" [disabled]="index === 0" (click)="move(-1)">Anterior</button>
+  <button class="secondary" [disabled]="index === points().length - 1" (click)="move(1)">
+    Siguiente
+  </button>
+</div>
