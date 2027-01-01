@@ -22,11 +22,8 @@ export class TreatmentPage {
   protected readonly store = inject(TreatmentStore);
   protected readonly notice = this.router.currentNavigation()?.extras.info;
   protected readonly today = this.store.today();
-  protected readonly current = computed(
-    () =>
-      this.store.forDay(this.today) ??
-      this.store.prescriptions().find((rx) => rx.startsOn > this.today),
-  );
+  protected readonly current = computed(() => this.store.current());
+  protected readonly missingDates = computed(() => !!this.current() && !this.store.upcoming());
   protected readonly groups = computed(() => {
     const others = this.store.prescriptions().filter((rx) => rx !== this.current());
     return [

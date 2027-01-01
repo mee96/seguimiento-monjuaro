@@ -1,4 +1,5 @@
 <app-screen-header heading="Inicio" texture="gradient" [moving]="true">
+  <a class="account" routerLink="/cuenta">Tu cuenta</a>
   <p>{{ fullDate(today) }}</p>
   <app-treatment-status /> @let schedule = this.schedule();
   <div class="overview">
@@ -30,6 +31,9 @@
         </p>
       } @else if (treatment.known()) {
         <p>No hay próximas fechas previstas.</p>
+        @if (treatment.current()) {
+          <a routerLink="/tratamiento/fechas">Añadir fechas previstas</a>
+        }
       }
       @if (treatment.known()) {
         <a class="lime" routerLink="/registrar/inyeccion">Registrar inyección</a>
@@ -178,6 +182,5 @@
       <p>Apartados registrados cada día, de {{ total }}.</p>
     }
   </section>
-  <a class="full" routerLink="/cuenta">Tu cuenta</a>
   <app-sign-out class="full">Cerrar sesión</app-sign-out>
 </div>

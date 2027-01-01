@@ -2,8 +2,8 @@ import { Component, computed, signal } from '@angular/core';
 import { ScreenHeader } from '../../shared/screen-header';
 import { BlockedNotice } from '../../shared/blocked-notice';
 import { LeaveDialog } from '../../shared/leave-dialog';
-import { label } from './dates';
-import { generateDates } from './prescriptions';
+import { label, local } from './dates';
+import { generateDates, proposeDates } from './prescriptions';
 import { SaveStatus, Discard, DiscardDialog } from '../../shared/sync-status';
 import { PlannedDose } from './treatment';
 import { TreatmentForm } from './treatment-form';
@@ -11,6 +11,7 @@ import { TreatmentForm } from './treatment-form';
 interface ReviewDay {
   day: string;
   checked: boolean;
+  touched?: boolean;
 }
 const empty = { prescription: '', first: '', last: '' };
 type Fields = typeof empty;
@@ -55,19 +56,45 @@ export class PlannedDates extends TreatmentForm {
       };
     }),
   );
+  /** What the app filled in for her. Nothing is stored until she saves it. */
+  protected readonly proposed = signal(false);
+  private untouched = '';
+  constructor() {
+    super();
+    const rx = this.store.current();
+    const recorded = this.store
+      .records()
+      .map((a) => local(new Date(a.administeredAt), a.administeredTz).day);
+    const dates =
+      rx && this.store.editable(rx) && !this.store.upcoming()
+        ? proposeDates(rx, this.store.today(), recorded)
+        : null;
+    if (rx && dates) {
+      this.fields.generated = { prescription: rx.id, ...dates };
+      this.showReview(generateDates(rx, dates.first, dates.last).days);
+      this.proposed.set(true);
+    }
+    this.untouched = JSON.stringify(this.fields);
+  }
+  private showReview(days: string[]) {
+    this.rows.set(days.map((day) => ({ day, checked: !this.existing(day) })));
+  }
   protected dirty() {
-    return Object.values(this.fields).some((fields) => Object.values(fields).some(Boolean));
+    return JSON.stringify(this.fields) !== this.untouched || this.rows().some((d) => d.touched);
   }
   protected patch(id: keyof typeof this.fields, key: keyof Fields, value: string) {
     this.toggled.set(false);
     this.added.set(0);
     this.fields[id][key] = value;
     this.errors[id] = {};
-    if (id === 'generated') this.rows.set([]);
+    if (id === 'generated') {
+      this.rows.set([]);
+      this.proposed.set(false);
+    }
   }
   protected toggle(day: ReviewDay) {
     this.rows.update((days) =>
-      days.map((d) => (d.day === day.day ? { ...d, checked: !d.checked } : d)),
+      days.map((d) => (d.day === day.day ? { ...d, checked: !d.checked, touched: true } : d)),
     );
   }
   protected prescription(id: string) {
@@ -92,12 +119,7 @@ export class PlannedDates extends TreatmentForm {
     this.errors[id] = errors;
     if (rx && days.length) {
       if (id === 'generated') {
-        this.rows.set(
-          days.map((day) => {
-            const status = this.existing(day);
-            return { day, checked: !status };
-          }),
-        );
+        this.showReview(days);
         return;
       }
       const save = this.store.addDates(rx, days, 'manual');
@@ -130,6 +152,8 @@ export class PlannedDates extends TreatmentForm {
         this.added.set(count);
         this.fields.generated = { ...empty };
         this.rows.set([]);
+        this.proposed.set(false);
+        this.untouched = JSON.stringify({ generated: empty, manual: empty });
       });
   }
   protected changeStatus(plan: PlannedDose) {

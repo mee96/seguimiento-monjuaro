@@ -55,6 +55,20 @@ a.lime {
   margin-block: var(--space-6);
   text-decoration: none;
 }
+.account {
+  position: absolute;
+  top: calc(var(--space-20) + env(safe-area-inset-top));
+  right: var(--space-16);
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-16);
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: var(--c-noche);
+  text-decoration: none;
+}
+.account:focus-visible,
 .plan a:focus-visible {
   outline-color: var(--c-lima);
   box-shadow: none;

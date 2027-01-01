@@ -46,6 +46,16 @@ export function validatePrescription(
   return errors;
 }
 
+/** Twelve dates counted from the start of the prescription, never from the last injection. */
+export function proposeDates(rx: Prescription, today: string, recorded: string[]) {
+  const passed = Math.max(0, Math.ceil(difference(today, rx.startsOn) / rx.intervalDays));
+  let first = shift(rx.startsOn, passed * rx.intervalDays);
+  if (recorded.includes(first)) first = shift(first, rx.intervalDays);
+  if (!contains(rx, first)) return null;
+  const last = shift(first, 11 * rx.intervalDays);
+  return { first, last: rx.endsOn && rx.endsOn < last ? rx.endsOn : last };
+}
+
 export function generateDates(rx: Prescription | undefined, first: string, last: string) {
   const errors: Partial<Record<'first' | 'last' | 'prescription', string>> = {};
   const days: string[] = [];

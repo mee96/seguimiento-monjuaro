@@ -210,6 +210,50 @@ async function check(page: Page, title: string) {
     ).toEqual([]);
   });
 }
+test('the navigation stays in place, and the account is at hand on Inicio', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  await expect(page.getByText('Apartados registrados cada día')).toBeVisible();
+  const phone = page.viewportSize()!.width < 1024;
+  if (phone) {
+    const nav = page.getByRole('navigation');
+    const before = await nav.boundingBox();
+    await page.locator('main').evaluate((main) => main.scrollTo(0, main.scrollHeight));
+    await page.evaluate(() => window.scrollTo(0, 5000));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await nav.boundingBox()).toEqual(before);
+    await page.locator('main').evaluate((main) => main.scrollTo(0, 0));
+  }
+  const account = page.getByRole('link', { name: 'Tu cuenta' });
+  await expect(account).toBeInViewport();
+  await account.click();
+  await expect(heading(page, 'Tu cuenta')).toBeFocused();
+  await expect(heading(page, 'Tu cuenta')).toHaveCSS('outline-style', 'none');
+  await button(page, 'Cerrar sesión').click();
+  await signedOut(page);
+});
+test('the time and its button never overlap', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  await expect(heading(page, 'Inicio')).toBeVisible();
+  for (const path of ['inyeccion', 'peso']) {
+    await page.goto('/registrar/' + path);
+    await button(page, 'Otra fecha').click();
+    const time = (await page.getByLabel('Hora', { exact: true }).boundingBox())!;
+    const now = (await button(page, 'Ahora').boundingBox())!;
+    expect(time.x + time.width <= now.x || time.y + time.height <= now.y).toBe(true);
+  }
+});
+test('offers the planned dates of the prescription', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  await page.getByRole('link', { name: 'Añadir fechas previstas' }).click();
+  await expect(button(page, 'Guardar 12 fechas')).toBeVisible();
+  await expect(page.getByLabel('Pauta').first()).not.toHaveValue('');
+  await check(page, 'Fechas previstas');
+  await navigate(page, 'Inicio');
+  await expect(heading(page, 'Inicio')).toBeVisible();
+});
 test('accessible sign-in and navigation', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/');

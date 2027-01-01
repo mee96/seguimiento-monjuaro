@@ -32,8 +32,9 @@ p {
 h1 {
   max-width: 100%;
 }
-h1:focus-visible {
-  outline-color: var(--c-lima);
+// It only takes the focus from the app, so that screen readers announce the new screen.
+h1:focus {
+  outline: none;
   box-shadow: none;
 }
 @media (width < 30rem) {

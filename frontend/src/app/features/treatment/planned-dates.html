@@ -35,6 +35,13 @@
         (submit)="$event.preventDefault(); submit(id)"
       >
         <h2>{{ form.title }}</h2>
+        @if (id === 'generated' && proposed()) {
+          <p>
+            Estas son las próximas fechas según el inicio de tu pauta y cada cuántos días es.
+            Revísalas, cambia la primera si no coincide y pulsa «Guardar». Todavía no están
+            guardadas.
+          </p>
+        }
         <label
           >Pauta
           <select
@@ -45,7 +52,11 @@
           >
             <option value="">Elige una pauta</option>
             @for (p of store.prescriptions(); track p.id) {
-              <option [disabled]="!store.editable(p)" [value]="p.id">
+              <option
+                [disabled]="!store.editable(p)"
+                [value]="p.id"
+                [selected]="f.prescription === p.id"
+              >
                 {{ label(p.startsOn, { dateStyle: 'medium' }) }}
               </option>
             }
@@ -88,7 +99,11 @@
             <p role="alert">{{ e.last }}</p>
           }
         }
-        <button type="submit" [disabled]="saving() || failed() || !!blocked()">
+        <button
+          type="submit"
+          [class.secondary]="id === 'generated' && review().length"
+          [disabled]="saving() || failed() || !!blocked()"
+        >
           {{ id === 'generated' ? 'Ver fechas' : 'Guardar' }}
         </button>
         @if (id === 'generated' && review().length) {

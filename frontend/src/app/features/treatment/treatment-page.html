@@ -35,7 +35,12 @@
         <button type="button" (click)="prescription('create')">Crear pauta</button>
       }
       @if (store.known()) {
-        <button class="secondary dates" type="button" (click)="dates()">Fechas previstas</button>
+        @if (missingDates()) {
+          <p>No hay próximas fechas previstas. Puedes añadirlas desde tu pauta.</p>
+        }
+        <button class="dates" [class.secondary]="!missingDates()" type="button" (click)="dates()">
+          Fechas previstas
+        </button>
       }
     </section>
     <section class="card calendar" aria-label="Calendario">

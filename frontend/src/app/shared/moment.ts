@@ -11,6 +11,9 @@ import { NOW } from './clock';
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-12);
     }
+    .time {
+      column-gap: var(--space-28);
+    }
     input:focus-within {
       outline: 3px solid var(--c-noche);
       outline-offset: 3px;

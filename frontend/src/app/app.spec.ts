@@ -384,7 +384,7 @@ describe('Tu cuenta', () => {
   async function openAccount(user = fakeUser()) {
     const page = setup({ user });
     await page.open('/cuenta');
-    const dialog = page.app.querySelector('dialog')!;
+    const dialog = page.app.querySelector<HTMLDialogElement>('app-leave-dialog dialog')!;
     dialog.showModal = () => {
       dialog.open = true;
     };
