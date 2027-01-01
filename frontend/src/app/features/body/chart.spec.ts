@@ -18,7 +18,9 @@ it('covers equal, single, close and distant readings without starting at zero', 
       expect(ticks[4] - ticks[0]).toBeGreaterThanOrEqual(min);
     }
   }
-  expect(scale(points(81.25), 2)).toEqual([80.25, 80.75, 81.25, 81.75, 82.25]);
+  expect(scale(points(81.1), 2)).toEqual([80, 80.5, 81, 81.5, 82]);
+  expect(scale(points(81.25), 2)).toEqual([80.5, 81, 81.5, 82, 82.5]);
+  expect(scale(points(101.1, 96.4), 4)).toEqual([94, 96, 98, 100, 102]);
   expect(layout(points(81), 2).positions).toEqual([{ x: 50, y: 50 }]);
 });
 it('orders first readings by instant, including history and two on the same day', () => {

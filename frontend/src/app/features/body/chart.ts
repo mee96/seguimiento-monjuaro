@@ -55,8 +55,20 @@ export function scale(points: Point[], minimum: number) {
     high = Math.max(...values);
   // Four equal intervals, with headroom at both ends. Work in hundredths
   // so that the guides and their labels use the same precision.
-  const step = Math.ceil(Math.max(minimum / 4, (high - low) / 3) * 100);
-  const bottom = Math.max(1, Math.round((low + high) * 50) - 2 * step);
+  const middle = (low + high) * 50;
+  let step = [50, 100, 200, 500, 1000, 2000].find((size) => {
+    const first = (Math.round(middle / size) - 2) * size;
+    return (
+      size * 4 >= minimum * 100 && first > 0 && first < low * 100 && first + 4 * size > high * 100
+    );
+  });
+  let bottom: number;
+  if (step) bottom = (Math.round(middle / step) - 2) * step;
+  else {
+    // No round step fits a very wide range without starting at zero.
+    step = Math.ceil(Math.max(minimum / 4, (high - low) / 3) * 100);
+    bottom = Math.max(1, Math.round(middle) - 2 * step);
+  }
   return Array.from({ length: 5 }, (_, i) => (bottom + i * step) / 100);
 }
 
