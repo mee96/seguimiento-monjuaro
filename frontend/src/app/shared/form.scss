@@ -70,6 +70,13 @@ textarea {
   border: 1px solid var(--c-texto-3);
   border-radius: var(--radius-control);
 }
+// Safari on iPhone draws these wider than their box unless its own style is off.
+input:is([type='date'], [type='time']) {
+  appearance: none;
+  &::-webkit-date-and-time-value {
+    text-align: start;
+  }
+}
 select {
   white-space: normal;
 }

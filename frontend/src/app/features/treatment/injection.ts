@@ -67,6 +67,9 @@ export class Injection extends TreatmentForm {
   protected treatment() {
     void this.router.navigateByUrl('/tratamiento');
   }
+  protected dates() {
+    void this.router.navigateByUrl('/tratamiento/fechas');
+  }
 
   protected readonly reason = computed(() => {
     const dose = doseValue(this.draft().dose);

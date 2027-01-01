@@ -6,13 +6,14 @@ import { SessionService } from '../core/auth/session.service';
 import { SyncService } from '../core/sync/sync.service';
 import { LeaveDialog } from '../shared/leave-dialog';
 import { ScreenHeader } from '../shared/screen-header';
+import { SignOut } from './sign-out';
 
 const again =
   'Por seguridad, primero cierra la sesión y vuelve a entrar. Después tienes unos minutos para borrar la cuenta.';
 
 @Component({
   selector: 'app-account',
-  imports: [ScreenHeader, LeaveDialog, RouterLink],
+  imports: [ScreenHeader, LeaveDialog, RouterLink, SignOut],
   template: `
     <app-screen-header heading="Tu cuenta" texture="gradient" />
     <div class="content">
@@ -24,6 +25,7 @@ const again =
           <p>{{ user.email }}</p>
         }
         <p><a routerLink="/privacidad">Aviso de privacidad</a></p>
+        <app-sign-out [inert]="busy()">Cerrar sesión</app-sign-out>
       </section>
       <section class="card">
         <h2>Borrar la cuenta</h2>

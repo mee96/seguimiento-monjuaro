@@ -60,7 +60,11 @@ on phones and tablets and a side rail from 1024 px.
   keep the form open and retry to resume at the first unfinished operation.
   Replacing a prescription queues any selected cancellations, shortens the
   previous range if needed and makes the insert depend on that change.
-- Inicio and Acceso share the sign-out flow. A ready session first gives
+- Without upcoming planned dates, Inicio, Inyección and Tratamiento point to
+  `/tratamiento/fechas`, which opens with twelve dates counted from the start of
+  the prescription. They never follow the last injection and nothing is stored
+  until she saves them.
+- Inicio, Tu cuenta and Acceso share the sign-out flow. A ready session first gives
   pending sends up to ten seconds. The outbox then pauses and reads the final
   list, including rejected changes and conflicts. The dialog shows only
   record types, timestamps and status. Stay signed in, retry delivery, open

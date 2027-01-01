@@ -62,6 +62,15 @@ export class TreatmentStore extends RecordStore<Row, ReturnType<typeof empty>> {
   forDay(day: string) {
     return this.prescriptions().find((rx) => contains(rx, day));
   }
+  /** The prescription in force or, without one, the next. */
+  current() {
+    const today = this.today();
+    return this.forDay(today) ?? this.prescriptions().find((rx) => rx.startsOn > today);
+  }
+  upcoming() {
+    const today = this.today();
+    return openDates(this.plans, this.records()).some((plan) => plan.plannedOn >= today);
+  }
   replacement(previous: Prescription, start: string, opening = this.plans) {
     if (previous.endsOn && previous.endsOn < start)
       return { end: previous.endsOn, unchanged: true, plans: [] };

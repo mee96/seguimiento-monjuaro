@@ -7,7 +7,12 @@ import { TreatmentPage } from './treatment-page';
 import { Injection } from './injection';
 import { PlannedDates } from './planned-dates';
 import { PrescriptionForm } from './prescription';
-import { generateDates, PrescriptionFields, validatePrescription } from './prescriptions';
+import {
+  generateDates,
+  PrescriptionFields,
+  proposeDates,
+  validatePrescription,
+} from './prescriptions';
 import { NOW, ZONE } from './treatment-store';
 
 const today = '2027-12-01';
@@ -102,6 +107,17 @@ describe('Calendar generation', () => {
       middle,
       last,
     ]);
+  });
+  it('proposes twelve dates from the start of the prescription, without recorded days', () => {
+    const at = (day: string, recorded: string[] = [], endsOn: string | null = null) =>
+      proposeDates({ ...rx, endsOn }, day, recorded);
+    expect(at(today)).toEqual({ first: today, last: shift(today, 77) });
+    // The recorded day does not move the calendar: it only leaves that date out.
+    expect(at(today, [today])?.first).toBe(shift(today, 7));
+    expect(at(shift(today, 1), [shift(today, 1)])?.first).toBe(shift(today, 7));
+    expect(at(shift(today, -3))?.first).toBe(today);
+    expect(at(today, [], shift(today, 20))).toEqual({ first: today, last: shift(today, 20) });
+    expect(at(shift(today, 1), [], shift(today, 6))).toBeNull();
   });
 });
 
@@ -485,4 +501,28 @@ it('names both date actions and announces manual and generated counts', async ()
   await settle();
   fixture.detectChanges();
   expect(status.textContent.trim()).toBe('8 fechas añadidas. Guardado en este dispositivo.');
+});
+
+it('offers the dates of a prescription without any and stores them only when she saves', async () => {
+  const store = await setup();
+  for (const plan of store.plans.slice(3)) await store.toggle(plan)?.();
+  await settle();
+  const count = store.plans.length;
+  const page = render(TreatmentPage);
+  expect(page.root.textContent).toContain('No hay próximas fechas previstas.');
+  const { root, click, fixture } = render(PlannedDates);
+  expect(root.textContent).toContain('Todavía no están guardadas.');
+  // The cancelled dates stay cancelled; the rest are ready to be saved.
+  expect(root.querySelectorAll('#generated input:disabled')).toHaveLength(5);
+  expect(root.querySelectorAll('#generated input:checked')).toHaveLength(7);
+  expect(store.plans).toHaveLength(count);
+  const leave = () => (fixture.componentInstance as PlannedDates).canLeave();
+  expect(leave()).toBe(true);
+  click('#generated button[type=button]');
+  await settle();
+  fixture.detectChanges();
+  expect(store.plans).toHaveLength(count + 7);
+  expect(store.upcoming()).toBe(true);
+  expect(root.textContent).not.toContain('Todavía no están guardadas.');
+  expect(leave()).toBe(true);
 });

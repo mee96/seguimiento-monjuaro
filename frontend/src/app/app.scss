@@ -106,6 +106,9 @@ main {
   }
   main {
     grid-row: 1;
+    // Contains what is positioned inside. Otherwise it stretches the page, which then scrolls
+    // and takes the navigation with it.
+    position: relative;
     overflow: auto;
     margin: 0;
   }

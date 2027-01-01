@@ -56,6 +56,14 @@
         <a href="/tratamiento" (click)="$event.preventDefault(); treatment()">Tratamiento</a>
       } @else if (e.plannedDoseId) {
         <p role="alert">{{ e.plannedDoseId }}</p>
+      } @else if (!plans.length && store.current()) {
+        <p>
+          Todavía no has guardado las fechas previstas de tu pauta. La inyección se puede registrar
+          igual.
+        </p>
+        <a href="/tratamiento/fechas" (click)="$event.preventDefault(); dates()"
+          >Añadir fechas previstas</a
+        >
       }
     </section>
   </div>
