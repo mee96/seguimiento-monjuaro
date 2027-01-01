@@ -17,10 +17,15 @@ function session() {
   return { ...user, idToken, refreshToken: 'fake-refresh', expiresIn: '3600' };
 }
 
-export const test = base.extend<{ conflict: boolean; rejection: 'account' | 'token' | null }>({
+export const test = base.extend<{
+  chartCount: number;
+  conflict: boolean;
+  rejection: 'account' | 'token' | null;
+}>({
+  chartCount: 0,
   rejection: null,
   conflict: false,
-  page: async ({ page, context, baseURL, rejection, conflict }, use) => {
+  page: async ({ page, context, baseURL, rejection, conflict, chartCount }, use) => {
     const errors: string[] = [];
     const rejected = new Set<string>();
     const tables: Record<string, object[]> = {
@@ -127,6 +132,36 @@ export const test = base.extend<{ conflict: boolean; rejection: 'account' | 'tok
         },
       ],
     };
+    if (chartCount) {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+      const days = Array.from({ length: chartCount }, (_, i) =>
+        new Date(Date.parse(today) - (chartCount - i) * 86400000).toISOString().slice(0, 10),
+      );
+      const chest = crypto.randomUUID();
+      tables.measurement_zone.push({
+        ...tables.measurement_zone[0],
+        name: 'Pecho',
+        id: chest,
+        sort_order: 2,
+      });
+      tables.body_reading = days.map((day, i) => ({
+        ...tables.body_reading[0],
+        id: crypto.randomUUID(),
+        measured_at: day + 'T10:00:00Z',
+        weight_kg: 81 + (i % 7) / 10,
+        is_historical: i === 0,
+      }));
+      tables.measurement_value = days.flatMap((day, i) =>
+        [chest, '00000000-0000-4000-8000-000000000006'].map((zone_id) => ({
+          ...tables.measurement_value[0],
+          id: crypto.randomUUID(),
+          zone_id,
+          measured_on: day,
+          value_cm: (zone_id === chest ? 101 : 83) + (i % 5) / 10,
+          is_historical: i === 0,
+        })),
+      );
+    }
     let signedIn = false;
     let known = false;
     let sentNonce = '';

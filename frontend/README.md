@@ -16,6 +16,14 @@ on phones and tablets and a side rail from 1024 px.
   status. Rejected changes and conflicts block editing until resolved.
   Elegir versión compares diary days, sections and symptoms, including duplicates.
 
+- Cuerpo renders two SVG charts once each respective store has completed a read.
+  They share a temporary calendar range ending today in the app time zone.
+  Weight uses actual instants and excludes repeats. Measurements use calendar
+  days for one zone at a time. If same-day records disagree, the history keeps
+  both and the chart omits that day with an explanation. Hollow markers show
+  historical entries. Above 60 points only the selected and historical markers
+  remain. Use Anterior and Siguiente to read each point with the keyboard.
+
 - Medidas loads `measurement_zone` and `measurement_value` independently of weight
   and treatment. The form, monthly count, latest values and baselines require
   a complete read in this session. You can then save offline. The outbox

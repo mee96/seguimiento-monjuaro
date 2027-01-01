@@ -1,4 +1,9 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent, interval, merge } from 'rxjs';
+import { RecordsService } from '../../core/sync/records.service';
+import { daily, inRange, RangeMonths, weighIns } from './chart';
+import { LineChart } from './line-chart';
 import { Router, RouterLink } from '@angular/router';
 import { ScreenHeader } from '../../shared/screen-header';
 import { local, label } from '../../shared/dates';
@@ -20,7 +25,7 @@ import {
 @Component({
   selector: 'app-body',
   providers: [Discard],
-  imports: [DiscardDialog, ScreenHeader, RouterLink, ReadStatus, SaveStatus],
+  imports: [LineChart, DiscardDialog, ScreenHeader, RouterLink, ReadStatus, SaveStatus],
   templateUrl: './body-page.html',
   styleUrl: './body-page.scss',
 })
@@ -31,11 +36,47 @@ export class BodyPage {
   constructor() {
     this.store.start();
     this.measurements.start();
+    merge(interval(60000), fromEvent(document, 'visibilitychange'))
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.today.set(this.measurements.today()));
+    inject(RecordsService)
+      .sessionEnded$.pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.chosen.set(null);
+        this.range.set(0);
+      });
   }
 
   protected readonly history = computed(() => groups(this.store.rows(), this.zone));
   protected readonly measurements = inject(MeasurementStore);
   protected readonly zones = computed(() => summaries(this.measurements.rows()));
+  protected readonly periods = [
+    { months: 1, name: '1 mes' },
+    { months: 3, name: '3 meses' },
+    { months: 0, name: 'Todo' },
+  ] as const;
+  protected readonly range = signal<RangeMonths>(0);
+  private readonly today = signal(this.measurements.today());
+  protected readonly chosen = signal<string | null>(null);
+  protected readonly areas = computed(() =>
+    this.zones().map((z) => ({ ...z, ...daily(z.history) })),
+  );
+  protected readonly area = computed(() => {
+    const areas = this.areas();
+    return (
+      areas.find((z) => z.id === this.chosen()) ??
+      areas.find((z) => z.points.length >= 2) ??
+      areas.find((z) => z.points.length) ??
+      areas[0]
+    );
+  });
+  protected readonly weights = computed(() => weighIns(this.store.rows(), this.zone));
+  protected readonly visibleWeights = computed(() =>
+    inRange(this.weights(), this.today(), this.range()),
+  );
+  protected readonly visibleMeasures = computed(() =>
+    inRange(this.area().points, this.today(), this.range()),
+  );
   protected readonly cm = cm;
   protected readonly change = change;
   protected readonly label = label;

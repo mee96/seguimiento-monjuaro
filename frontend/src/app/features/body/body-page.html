@@ -30,6 +30,74 @@
       <button routerLink="/registrar/medidas">Registrar medidas</button>
     </section>
   </div>
+  @if (store.known() || measurements.known()) {
+    <div class="periods" role="group" aria-label="Periodo de las gráficas">
+      @for (period of periods; track period.months) {
+        <button
+          class="secondary"
+          [attr.aria-pressed]="range() === period.months"
+          (click)="range.set(period.months)"
+        >
+          {{ period.name }}
+        </button>
+      }
+    </div>
+    <div class="grid">
+      @if (store.known()) {
+        <section class="card" aria-labelledby="weight-title">
+          <h2 id="weight-title">Evolución del peso</h2>
+          @if (visibleWeights().length) {
+            <app-line-chart
+              name="Evolución del peso"
+              [points]="visibleWeights()"
+              unit="kg"
+              [minimum]="2"
+            />
+          } @else {
+            <p>
+              {{
+                weights().length
+                  ? 'No hay datos en este periodo.'
+                  : 'Todavía no hay datos para la gráfica.'
+              }}
+            </p>
+          }
+        </section>
+      }
+      @if (measurements.known()) {
+        <section class="card" aria-labelledby="measure-title">
+          <h2 id="measure-title">Evolución de las medidas</h2>
+          <label for="area">Zona</label>
+          <select id="area" #zoneSelect (change)="chosen.set(zoneSelect.value)">
+            @for (z of areas(); track z.id) {
+              <option [value]="z.id" [selected]="area().id === z.id">{{ z.name }}</option>
+            }
+          </select>
+          @if (visibleMeasures().length) {
+            <app-line-chart
+              [name]="'Evolución de las medidas de ' + area().name"
+              [points]="visibleMeasures()"
+              unit="cm"
+              [minimum]="4"
+            />
+          } @else if (area().points.length || !area().ambiguous.length) {
+            <p>
+              {{
+                area().points.length
+                  ? 'No hay datos en este periodo.'
+                  : 'Todavía no hay datos para la gráfica.'
+              }}
+            </p>
+          }
+          @if (area().ambiguous.length) {
+            <p>
+              Hay días con medidas distintas. Consulta esos registros en el historial de la zona.
+            </p>
+          }
+        </section>
+      }
+    </div>
+  }
   <div class="grid">
     @for (z of zones(); track z.id) {
       <section class="card" [class.full]="z.id === 'hip'">
